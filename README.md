@@ -16,7 +16,7 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 **Czytnik E1001**
 - Przeglądanie przepisów po tagach: tagi → lista przepisów → przepis, w polskiej kolejności
   alfabetycznej, z polskimi znakami.
-- Przepis podzielony na strony. Zielony przycisk przeskakuje do składników i wraca na stronę,
+- Przepis: składniki w dwóch kolumnach, potem przygotowanie na stronach. Zielony przycisk przeskakuje do składników i wraca na stronę,
   z której przyszedłeś.
 - Synchronizacja z serwerem przez Wi-Fi: pobiera tylko nowe i zmienione przepisy, każdy
   sprawdzany skrótem SHA-256.
@@ -34,11 +34,14 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 
 ## Obsługa czytnika
 
-| Przycisk | Krótko | Przytrzymanie |
-|---|---|---|
-| Lewy | poprzednia pozycja / strona | wstecz |
-| Prawy | następna pozycja / strona | synchronizacja z serwerem |
-| Zielony | otwórz; w przepisie: składniki ⇄ przygotowanie | uśpienie; ponad 3 s: tapeta i uśpienie |
+| | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
+|---|---|---|---|---|---|---|
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (wkrótce) | synchronizacja | sen; ponad 3 s: tapeta |
+| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
+| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
+
+Krótko zawsze porusza po ekranie, długo lewy zawsze cofa (na ekranie głównym: mówisz),
+długo zielony zawsze usypia.
 
 Listy zawijają się (z ostatniej pozycji na pierwszą), a strony przepisu zatrzymują się na
 końcach. Każdy przycisk budzi uśpione urządzenie.

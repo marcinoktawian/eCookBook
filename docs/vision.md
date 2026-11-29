@@ -19,20 +19,23 @@ Seeed reTerminal E1001:
   └──── długie lewo ────────┘    └────── długie lewo ───────┘
 ```
 
-| Przycisk | Krótko | Długo |
-|---|---|---|
-| Lewo | poprzednia pozycja lub strona | cofnij |
-| Prawo | następna pozycja lub strona | synchronizacja z serwerem |
-| Wybierz (zielony) | otwórz; w przepisie: przeskok składniki ⇄ przygotowanie | uśpienie; ponad 3 s: tapeta i uśpienie |
+| | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
+|---|---|---|---|---|---|---|
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (wkrótce) | synchronizacja | sen; ponad 3 s: tapeta |
+| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
+| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
+
+Krótko zawsze porusza po ekranie, długo lewy zawsze cofa (na ekranie głównym: mówisz),
+długo zielony zawsze usypia.
 
 - **Tagi:** lista tagów, np. `mięso`, `wegetariańskie`, `włoskie`, `azjatyckie`, z liczbą
   przepisów przy każdym. Jest też pozycja „Wszystkie”.
 - **Lista przepisów:** tytuły przepisów z wybranym tagiem, ułożone alfabetycznie.
-- **Przepis:** jedna kolumna, podzielona na strony. Otwiera się na składnikach, a po nich
-  idzie przygotowanie. Zielony przycisk z dowolnej strony przygotowania przeskakuje do
-  składników, a drugie naciśnięcie wraca dokładnie na tę stronę, z której przyszedłeś.
-  Ze składników, gdy nic nie jest zapamiętane, przeskakuje na początek przygotowania.
-  W nagłówku jest tytuł, nazwa sekcji i numer strony.
+- **Przepis:** otwiera się na składnikach w dwóch kolumnach; gdy nie mieszczą się na jednym
+  ekranie, na dole jest „ciąg dalszy składników »”. Dalej idzie przygotowanie w jednej
+  kolumnie, podzielone na strony. Zielony przycisk z dowolnej strony przygotowania przeskakuje
+  do składników, a drugie naciśnięcie wraca dokładnie na tę stronę, z której przyszedłeś.
+  W nagłówku jest tytuł, nazwa sekcji i numer strony w tej sekcji.
 - **Usypianie:** po 3 minutach bez naciśnięcia albo po przytrzymaniu zielonego urządzenie
   przechodzi w głęboki sen. Ekran odświeża się z księżycem w prawym dolnym rogu i dalej
   pokazuje ostatnią stronę, więc przepis widać podczas gotowania. Dowolny przycisk budzi
