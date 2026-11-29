@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import serve
@@ -48,6 +49,103 @@ class FormatTest(unittest.TestCase):
         for bad in [None, {"title": ""}, {"title": 5}, {"title": "x", "tags": "zupy"}, {"title": "x" * 201}]:
             with self.assertRaises(serve.BadRequest):
                 serve.validate(bad)
+
+
+RECIPES = [
+    {"name": "krem-z-cukinii", "title": "Krem z cukinii", "tags": ["zupy"], "ingredients": ["2 cukinie", "cebula"]},
+    {"name": "pasta-al-limone", "title": "Pasta al limone", "tags": [], "ingredients": ["2 żółte cukinie", "cytryna"]},
+    {"name": "zupa-pomidorowa", "title": "Zupa pomidorowa", "tags": ["zupy"], "ingredients": ["500 g passaty"]},
+    {"name": "krem-z-pomidorow", "title": "Krem z pomidorów", "tags": ["zupy"], "ingredients": ["pomidory"]},
+    {"name": "kurczak-tso", "title": "Kurczak generała Tso", "tags": [], "ingredients": ["400 g kurczaka"]},
+    {"name": "burrito", "title": "Burrito z kurczakiem", "tags": [], "ingredients": ["piersi z kurczaka"]},
+]
+
+
+class SearchTest(unittest.TestCase):
+    def test_matches_word_starts_so_endings_and_recognition_slips_still_hit(self):
+        # "cukimią" is what whisper base actually heard for "cukinią" in testing.
+        self.assertEqual(serve.search(RECIPES, "coś z cukimią"), ["krem-z-cukinii", "pasta-al-limone"])
+
+    def test_needs_every_word_when_possible_and_ranks_title_hits_first(self):
+        # Krem z pomidorów is a tomato soup too (tag "zupy"), but only one word is in its title.
+        self.assertEqual(serve.search(RECIPES, "Zupa pomidorowa."), ["zupa-pomidorowa", "krem-z-pomidorow"])
+        self.assertEqual(serve.search(RECIPES, "Kurczak"), ["burrito", "kurczak-tso"])
+
+    def test_falls_back_to_any_word(self):
+        found = serve.search(RECIPES, "zupa z kurczaka")  # no recipe has both
+        self.assertIn("zupa-pomidorowa", found)
+        self.assertIn("burrito", found)
+
+    def test_short_words_match_their_other_forms(self):
+        self.assertIn("krem-z-cukinii", serve.search(RECIPES, "zupy"))  # tag "zupy" via "zup"
+
+    def test_one_letter_tolerance_does_not_reach_unrelated_words(self):
+        recipes = RECIPES + [{"name": "omlet", "title": "Omlet", "tags": [], "ingredients": ["cukier puder"]}]
+        self.assertNotIn("omlet", serve.search(recipes, "coś z cukimią"))
+
+    def test_misheard_fragments_do_not_flood_the_results(self):
+        # What whisper base actually heard for "zupa pomidorowa" from the reader's microphone.
+        found = serve.search(RECIPES, "Zupa to mi dorowa.")
+        self.assertEqual(found[0], "zupa-pomidorowa")  # title hit ranks first
+        self.assertNotIn("kurczak-tso", found)  # "to" no longer matches "Tso"
+
+    def test_silence_or_stop_words_only_find_nothing(self):
+        self.assertEqual(serve.search(RECIPES, ""), [])
+        self.assertEqual(serve.search(RECIPES, "coś z"), [])
+
+
+class FakeStt(BaseHTTPRequestHandler):
+    heard = "coś z cukinią"
+    received = b""
+
+    def do_POST(self):
+        FakeStt.received = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.dumps({"text": FakeStt.heard}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class VoiceSearchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        store = serve.Store(self.tmp.name)
+        for r in RECIPES:
+            store.create(serve.validate({**r, "steps": ["x"]}))
+        self.stt = ThreadingHTTPServer(("127.0.0.1", 0), FakeStt)
+        threading.Thread(target=self.stt.serve_forever, daemon=True).start()
+        stt_url = f"http://127.0.0.1:{self.stt.server_address[1]}/transcribe"
+        self.server = serve.make_server(self.tmp.name, "127.0.0.1", 0, stt_url)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        for s in (self.server, self.stt):
+            s.shutdown()
+            s.server_close()
+        self.tmp.cleanup()
+
+    def post_audio(self, audio):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1])
+        conn.request("POST", "/api/voice-search", body=audio, headers={"Content-Type": "application/octet-stream"})
+        resp = conn.getresponse()
+        return resp.status, resp.read().decode()
+
+    def test_forwards_audio_and_answers_in_lines_the_reader_parses(self):
+        status, body = self.post_audio(b"\x01\x02" * 1000)
+        self.assertEqual(status, 200)
+        self.assertEqual(FakeStt.received, b"\x01\x02" * 1000)
+        self.assertEqual(body, "q: coś z cukinią\nkrem-z-cukinii.md\npasta-al-limone.md\n")
+
+    def test_rejects_recordings_longer_than_the_reader_makes(self):
+        self.assertEqual(self.post_audio(b"\0" * (serve.MAX_AUDIO_BYTES + 2))[0], 400)
+
+    def test_speech_service_down_is_a_clear_error(self):
+        self.server.RequestHandlerClass.stt_url = "http://127.0.0.1:9/transcribe"  # nothing listens there
+        self.assertEqual(self.post_audio(b"\0\0")[0], 502)
 
 
 class ApiTest(unittest.TestCase):

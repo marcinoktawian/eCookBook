@@ -21,7 +21,7 @@ Seeed reTerminal E1001:
 
 | | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
 |---|---|---|---|---|---|---|
-| **Tagi** | w górę | w dół | otwórz | szukaj głosem (wkrótce) | synchronizacja | sen; ponad 3 s: tapeta |
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | sen; ponad 3 s: tapeta |
 | **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
 | **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
 
@@ -97,8 +97,8 @@ Urządzenie obsługuje tylko część Markdowna: nagłówki, listy i zwykłe aka
 
 ## Czego świadomie nie robimy
 
-- **Wyszukiwania po tekście.** Na 3 przyciskach nie da się wygodnie pisać, więc zamiast tego
-  przeglądamy przepisy po tagach.
+- **Pisania na czytniku.** Na 3 przyciskach nie da się wygodnie pisać, więc przepisy
+  przegląda się po tagach albo szuka głosem (długo lewy na ekranie tagów).
 - **Zdjęć potraw.** Ekran jest czarno-biały i nie ma odcieni szarości.
 - **Edycji przepisów na urządzeniu.** Przepisy edytuje się w aplikacji WWW.
 - **Sumowania składników na liście zakupów.** Ilości są pisane ręcznie („2 łyżki”, „szczypta”),
