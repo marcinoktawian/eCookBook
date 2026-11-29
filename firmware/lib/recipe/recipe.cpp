@@ -95,6 +95,40 @@ std::vector<std::string> wrapText(const std::string &text, int widthPx, Block::K
   return lines;
 }
 
+RecipeLayout layoutRecipe(const std::vector<Block> &blocks, int fullWidthPx, int columnWidthPx,
+                          int bulletIndentPx, size_t linesPerColumn, size_t linesPerPage,
+                          const Measure &measure) {
+  std::vector<Block> ingredients, preparation;
+  bool inIngredients = false;
+  for (const Block &block : blocks) {
+    if (block.kind == Block::Heading) {
+      inIngredients = startsWith(block.text, "Składnik") || startsWith(block.text, "składnik");
+      const bool preparationHeading =
+          startsWith(block.text, "Przygotowanie") || startsWith(block.text, "przygotowanie");
+      if (inIngredients || preparationHeading) continue;  // named by the screen header instead
+    }
+    (inIngredients ? ingredients : preparation).push_back(block);
+  }
+
+  RecipeLayout layout;
+  if (!ingredients.empty()) {
+    const std::vector<Page> columns =
+        paginate(ingredients, columnWidthPx, bulletIndentPx, linesPerColumn, measure);
+    for (size_t i = 0; i < columns.size(); i += 2) {
+      std::vector<Page> screen = {columns[i]};
+      if (i + 1 < columns.size()) screen.push_back(columns[i + 1]);
+      layout.screens.push_back(screen);
+    }
+    layout.ingredientScreens = layout.screens.size();
+  }
+  if (!preparation.empty() || layout.screens.empty()) {
+    for (const Page &page : paginate(preparation, fullWidthPx, bulletIndentPx, linesPerPage, measure)) {
+      layout.screens.push_back({page});
+    }
+  }
+  return layout;
+}
+
 std::vector<Page> paginate(const std::vector<Block> &blocks, int widthPx, int bulletIndentPx,
                            size_t linesPerPage, const Measure &measure) {
   std::vector<Line> lines;

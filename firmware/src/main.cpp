@@ -59,6 +59,8 @@ constexpr int BODY_TOP = 66;
 constexpr int LINE_HEIGHT = 26;
 constexpr int BULLET_INDENT = 22;
 constexpr size_t LINES_PER_PAGE = 15;
+constexpr size_t LINES_PER_COLUMN = LINES_PER_PAGE - 1;  // leaves the bottom line for "ciąg dalszy"
+constexpr int COLUMN_GAP = 24;
 constexpr int ROW_HEIGHT = 36;
 constexpr size_t ROWS_PER_PAGE = 11;
 
@@ -89,7 +91,7 @@ std::vector<size_t> listed;  // indexes into `catalog` for the chosen tag
 size_t recipeSel = 0;
 
 Recipe recipe;
-std::vector<Page> pages;
+RecipeLayout layout;  // screens of the open recipe: ingredients in 2 columns, then preparation
 std::vector<Section> sections;
 size_t currentPage = 0;
 int returnPage = -1;  // page to go back to after a green-key look at the ingredients
@@ -195,25 +197,44 @@ void drawList(const std::string &title, size_t count, size_t selected,
   } while (display.nextPage());
 }
 
+int columnWidth() { return (display.width() - 2 * MARGIN - COLUMN_GAP) / 2; }
+
+void drawColumn(const Page &page, int left) {
+  int baseline = BODY_TOP + LINE_HEIGHT - 6;
+  for (const Line &line : page) {
+    u8g2.setFont(fontFor(line.kind));
+    int x = left;
+    if (line.kind == Block::Bullet) {
+      if (line.first) display.fillCircle(left + 7, baseline - 7, 3, GxEPD_BLACK);
+      x += BULLET_INDENT;
+    }
+    u8g2.drawUTF8(x, baseline, line.text.c_str());
+    baseline += LINE_HEIGHT;
+  }
+}
+
 void drawRecipe(bool full) {
-  std::string label = "str. " + std::to_string(currentPage + 1) + "/" + std::to_string(pages.size());
-  const int section = sectionOfPage(sections, currentPage);
-  if (section >= 0) label = sections[section].name + " · " + label;
+  // Header: section name, plus the page within that section when it has more than one.
+  const bool ingredients = currentPage < layout.ingredientScreens;
+  const size_t first = ingredients ? 0 : layout.ingredientScreens;
+  const size_t count = ingredients ? layout.ingredientScreens : layout.screens.size() - first;
+  std::string label = ingredients ? "Składniki" : layout.ingredientScreens ? "Przygotowanie" : "";
+  if (count > 1) {
+    label += (label.empty() ? "" : " · ") + std::to_string(currentPage - first + 1) + "/" + std::to_string(count);
+  }
+  const bool moreIngredients = currentPage + 1 < layout.ingredientScreens;
+  const std::vector<Page> &screenColumns = layout.screens[currentPage];
 
   beginDraw(full);
   do {
     display.fillScreen(GxEPD_WHITE);
     drawHeader(recipe.title, label);
-    int baseline = BODY_TOP + LINE_HEIGHT - 6;
-    for (const Line &line : pages[currentPage]) {
-      u8g2.setFont(fontFor(line.kind));
-      int x = MARGIN;
-      if (line.kind == Block::Bullet) {
-        if (line.first) display.fillCircle(MARGIN + 7, baseline - 7, 3, GxEPD_BLACK);
-        x += BULLET_INDENT;
-      }
-      u8g2.drawUTF8(x, baseline, line.text.c_str());
-      baseline += LINE_HEIGHT;
+    drawColumn(screenColumns[0], MARGIN);
+    if (screenColumns.size() > 1) drawColumn(screenColumns[1], MARGIN + columnWidth() + COLUMN_GAP);
+    if (moreIngredients) {
+      u8g2.setFont(FONT_SMALL);
+      const char *more = "ciąg dalszy składników »";
+      u8g2.drawUTF8((display.width() - u8g2.getUTF8Width(more)) / 2, display.height() - 8, more);
     }
     drawSleepBadge();
   } while (display.nextPage());
@@ -299,9 +320,12 @@ bool openRecipe(const RecipeInfo &info) {
   if (!readFile(info.path.c_str(), text)) return false;
   recipe = parseRecipe(text);
   recipe.title = info.title;
-  pages = paginate(recipe.blocks, display.width() - 2 * MARGIN, BULLET_INDENT, LINES_PER_PAGE,
-                   measure);
-  sections = findSections(pages);
+  layout = layoutRecipe(recipe.blocks, display.width() - 2 * MARGIN, columnWidth(), BULLET_INDENT,
+                        LINES_PER_COLUMN, LINES_PER_PAGE, measure);
+  // The green key jumps between these two (see toggleIngredients).
+  sections.clear();
+  if (layout.ingredientScreens) sections.push_back({0, "Składniki"});
+  if (layout.ingredientScreens < layout.screens.size()) sections.push_back({layout.ingredientScreens, "Przygotowanie"});
   currentPage = 0;
   returnPage = -1;
   return true;
@@ -522,6 +546,10 @@ bool handle(const KeyEvent &e) {
         screen = Screen::Recipe;
         return true;
       }
+      if (e.press == Press::Long && e.pin == KEY_RIGHT) {
+        recipeSel = (recipeSel / ROWS_PER_PAGE + 1) * ROWS_PER_PAGE;  // next page of the list
+        if (recipeSel >= listed.size()) recipeSel = 0;
+      }
       if (shortPress) step(recipeSel, listed.size(), e.pin, true);
       break;
 
@@ -531,7 +559,7 @@ bool handle(const KeyEvent &e) {
         return true;
       }
       if (open) currentPage = toggleIngredients(sections, currentPage, returnPage);
-      if (shortPress) step(currentPage, pages.size(), e.pin, false);
+      if (shortPress) step(currentPage, layout.screens.size(), e.pin, false);
       break;
   }
   return false;
@@ -586,8 +614,8 @@ void restoreState() {
   if (screen != Screen::Recipes || saved.screen != Screen::Recipe) return;
   if (!openRecipe(catalog[listed[recipeSel]])) return;
   screen = Screen::Recipe;
-  currentPage = std::min<size_t>(saved.page, pages.size() - 1);
-  returnPage = saved.returnPage < int(pages.size()) ? saved.returnPage : -1;
+  currentPage = std::min<size_t>(saved.page, layout.screens.size() - 1);
+  returnPage = saved.returnPage < int(layout.screens.size()) ? saved.returnPage : -1;
 }
 
 // --- Wallpaper -------------------------------------------------------------------------
@@ -771,14 +799,15 @@ void loop() {
 
   // Apply every queued press, then draw once: fast presses skip intermediate refreshes.
   // Changing screens uses a full refresh to clear e-ink ghosting; moving within one is partial.
-  // A long right press syncs from any screen, including "no recipes yet".
+  // A long right press syncs on the tag screen, or on "no recipes yet"; elsewhere it is
+  // handled per screen.
   const Screen beforeScreen = screen;
   const size_t before[] = {tagSel, recipeSel, currentPage};
   bool screenChanged = false;
   bool sync = false;
   bool sleep = false;
   do {
-    if (e.press == Press::Long && e.pin == KEY_RIGHT) {
+    if (e.press == Press::Long && e.pin == KEY_RIGHT && (catalog.empty() || screen == Screen::Tags)) {
       sync = true;
     } else if (e.press == Press::Long && e.pin == KEY_GREEN) {
       sleep = true;
