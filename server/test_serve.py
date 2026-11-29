@@ -3,9 +3,11 @@
 import hashlib
 import http.client
 import json
+import socket
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import serve
@@ -115,6 +117,22 @@ class ApiTest(unittest.TestCase):
         self.request("DELETE", "/api/recipes/placki-ziemniaczane")
         (Path(self.tmp.name) / ".x.tmp").write_text("half")
         self.assertEqual(self.request("GET", "/index.txt")[1], b"")
+
+    def test_simultaneous_creates_with_same_title_keep_every_recipe(self):
+        store = serve.Store(self.tmp.name)
+        recipe = serve.validate(SAMPLE)
+        with ThreadPoolExecutor(8) as pool:
+            names = list(pool.map(lambda _: store.create(recipe), range(8)))
+        self.assertEqual(len(set(names)), 8)
+        self.assertEqual(len(list(Path(self.tmp.name).glob("*.md"))), 8)
+        self.assertEqual(list(Path(self.tmp.name).glob(".*.tmp")), [])  # temp files cleaned up
+
+    def test_rejects_bad_content_length_without_hanging(self):
+        for length in ("-1", "abc"):
+            with socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=2) as s:
+                s.sendall(f"POST /api/recipes HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                          f"Content-Length: {length}\r\n\r\n".encode())
+                self.assertIn(b" 400 ", s.recv(200))  # times out instead if the server waits
 
     def test_serves_the_web_app(self):
         status, body = self.request("GET", "/")

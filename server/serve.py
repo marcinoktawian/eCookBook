@@ -8,6 +8,7 @@ Standard library only, so it runs on a bare python image.
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -175,14 +176,23 @@ class Store:
                 lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n")
         return "".join(lines)
 
-    def _write(self, path, recipe):
-        # Write next to the target and rename, so a reader (the E1001 sync) never sees half a file.
+    def _write_tmp(self, recipe):
+        # Written next to the target and then moved in, so a reader (the E1001 sync) never
+        # sees half a file.
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(render(recipe))
                 f.flush()
                 os.fsync(f.fileno())
+        except BaseException:
+            os.unlink(tmp)
+            raise
+        return tmp
+
+    def _write(self, path, recipe):
+        tmp = self._write_tmp(recipe)
+        try:
             os.replace(tmp, path)
         except BaseException:
             os.unlink(tmp)
@@ -190,11 +200,19 @@ class Store:
 
     def create(self, recipe):
         base = slugify(recipe["title"])
-        name, n = base, 2
-        while (self.dir / f"{name}.md").exists():
-            name, n = f"{base}-{n}", n + 1
-        self._write(self.dir / f"{name}.md", recipe)
-        return name
+        tmp = self._write_tmp(recipe)
+        try:
+            for n in itertools.count(1):
+                name = base if n == 1 else f"{base}-{n}"
+                try:
+                    # link() fails if the name is taken, so two requests with the same title at
+                    # the same moment get two files instead of one overwriting the other.
+                    os.link(tmp, self.dir / f"{name}.md")
+                    return name
+                except FileExistsError:
+                    continue
+        finally:
+            os.unlink(tmp)
 
     def update(self, name, recipe):
         path = self._path(name)
@@ -237,9 +255,13 @@ class Handler(BaseHTTPRequestHandler):
         # a CORS preflight for it, and this server never approves one.
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             raise BadRequest("Wymagany Content-Type: application/json.")
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY_BYTES:
-            raise BadRequest("Przepis jest za duży.")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise BadRequest("Nieprawidłowy Content-Length.")
+        # A negative length would make rfile.read() wait for the client to close the connection.
+        if not 0 <= length <= MAX_BODY_BYTES:
+            raise BadRequest("Przepis jest za duży." if length > 0 else "Nieprawidłowy Content-Length.")
         try:
             return json.loads(self.rfile.read(length) or b"null")
         except (json.JSONDecodeError, UnicodeDecodeError):

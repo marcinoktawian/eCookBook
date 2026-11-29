@@ -81,16 +81,6 @@ std::vector<size_t> recipesWithTag(const std::vector<RecipeInfo> &recipes, const
   return out;
 }
 
-std::vector<Section> findSections(const std::vector<Page> &pages) {
-  std::vector<Section> sections;
-  for (size_t p = 0; p < pages.size(); ++p) {
-    for (const Line &line : pages[p]) {
-      if (line.kind == Block::Heading && line.first) sections.push_back({p, line.text});
-    }
-  }
-  return sections;
-}
-
 int sectionOfPage(const std::vector<Section> &sections, size_t page) {
   int found = -1;
   for (size_t i = 0; i < sections.size() && sections[i].page <= page; ++i) found = int(i);
