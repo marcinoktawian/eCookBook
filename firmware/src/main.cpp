@@ -37,7 +37,6 @@ constexpr int BATTERY_ENABLE = 21;  // HIGH connects the divider
 constexpr float BATTERY_DIVIDER = 2.0f;
 
 constexpr uint32_t SLEEP_AFTER_MS = 3 * 60 * 1000;  // e-ink keeps the page while asleep
-constexpr uint32_t WALLPAPER_HOLD_MS = 3000;        // green held this long: wallpaper, then sleep
 constexpr const char *WALLPAPER_DIR = "/wallpaper";
 
 // Keys are active-low. Confirmed on hardware, viewed from the front.
@@ -976,21 +975,14 @@ void loop() {
     return;
   }
   if (sleep) {
-    // The long press fired at Button::kLongMs; keep watching the green key to tell a plain
-    // sleep (released early) from the wallpaper (still held at WALLPAPER_HOLD_MS).
-    const uint32_t pressedAt = millis() - Button::kLongMs;
-    while (digitalRead(KEY_GREEN) == LOW && millis() - pressedAt < WALLPAPER_HOLD_MS) delay(10);
-    if (digitalRead(KEY_GREEN) == LOW) {
-      // A 12 MP phone photo takes ~5 s to read and decode; answer the long press right away.
-      showMessage("Przechodzę w stan uśpienia...");
-      if (const char *error = showWallpaper()) {
-        showMessage(error);
-        delay(2000);
-        goToSleep();
-      }
-      goToSleep(false);
+    // A 12 MP phone photo takes ~5 s to read and decode; answer the long press right away.
+    showMessage("Przechodzę w stan uśpienia...");
+    if (const char *error = showWallpaper()) {
+      showMessage(error);
+      delay(2000);
+      goToSleep();
     }
-    goToSleep();
+    goToSleep(false);
   }
   if (sync) {
     showMessage(syncRecipes().c_str());
