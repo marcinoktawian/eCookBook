@@ -20,6 +20,9 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
   z której przyszedłeś.
 - Synchronizacja z serwerem przez Wi-Fi: pobiera tylko nowe i zmienione przepisy, każdy
   sprawdzany skrótem SHA-256.
+- Wyszukiwanie głosowe: na ekranie tagów trzymasz lewy przycisk i mówisz (do 5 s),
+  np. „coś z cukinią”. Mowę rozpoznaje serwer (faster-whisper, model small, ok. 7 s),
+  a czytnik pokazuje pasujące przepisy.
 - Głęboki sen po 3 minutach albo na żądanie. Ekran dalej pokazuje stronę, z księżycem
   w rogu, a urządzenie budzi się na tej samej stronie.
 - Tapeta: losowe zdjęcie z karty, pokazywane przed uśpieniem.
@@ -36,7 +39,7 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 
 | | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
 |---|---|---|---|---|---|---|
-| **Tagi** | w górę | w dół | otwórz | szukaj głosem (wkrótce) | synchronizacja | sen; ponad 3 s: tapeta |
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | sen; ponad 3 s: tapeta |
 | **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
 | **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
 

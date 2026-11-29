@@ -15,11 +15,13 @@ import re
 import tempfile
 import time
 import unicodedata
+import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 MAX_BODY_BYTES = 64 * 1024
+MAX_AUDIO_BYTES = 6 * 16000 * 2  # 6 s of 16 kHz 16-bit mono: the reader records at most 5 s
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -141,6 +143,59 @@ def validate(data):
     }
 
 
+# --- Search -------------------------------------------------------------------------------
+
+_STOP_WORDS = {"cos", "coś", "co", "z", "ze", "i", "w", "na", "do", "o", "a", "od", "po", "dla", "jakis", "jakies"}
+
+
+def _normalize(text):
+    s = unicodedata.normalize("NFKD", text.lower().translate(_POLISH)).encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z0-9]+", s)
+
+
+def _matches(query_word, word):
+    """Does recipe `word` look like `query_word`?
+
+    - Same start once the last two letters (usually a Polish ending) are dropped:
+      "cukinia" ~ "cukinie" ~ "cukinii", "zupa" ~ "zupy".
+    - For long words, almost the whole word with one wrong letter, which absorbs
+      speech-recognition slips ("cukimią" ~ "cukinii") but not unrelated words
+      ("cukier" differs from "cukimi" in two letters).
+    """
+    stem = query_word[:max(3, len(query_word) - 2)]
+    if word.startswith(stem):
+        return True
+    if len(query_word) < 7:
+        return False
+    head = query_word[:-1]
+    return len(word) >= len(head) and sum(a != b for a, b in zip(head, word)) == 1
+
+
+def search(recipes, query):
+    """Recipe names matching `query`: all query words if possible, else any. Title hits first.
+
+    Each recipe is a dict with "name", "title", "tags", "ingredients" (as Store.list returns).
+    """
+    # Words under 3 letters are mostly misheard fragments ("zupa to mi dorowa") and would match
+    # half the cookbook by their first letters.
+    stems = [w for w in _normalize(query) if w not in _STOP_WORDS and len(w) > 2]
+    if not stems:
+        return []
+    scored = []
+    for r in recipes:
+        title = _normalize(r["title"])
+        words = title + _normalize(" ".join(r["tags"] + r["ingredients"]))
+        hits = [any(_matches(st, w) for w in words) for st in stems]
+        title_hits = sum(any(_matches(st, w) for w in title) for st in stems)
+        scored.append((all(hits), sum(hits), title_hits, r))
+    pool = [x for x in scored if x[0]]
+    if not pool:  # no recipe has every word: keep only those with the most words matched
+        best = max(x[1] for x in scored)
+        pool = [x for x in scored if best and x[1] == best]
+    pool.sort(key=lambda x: (-x[2], -x[1], x[3]["title"].lower()))
+    return [x[3]["name"] for x in pool]
+
+
 # --- Storage ------------------------------------------------------------------------------
 
 
@@ -234,6 +289,7 @@ class Store:
 
 class Handler(BaseHTTPRequestHandler):
     store = None  # set by make_server
+    stt_url = None  # speech-to-text service for voice search; None disables it
     server_version = "eCookBook"
 
     def _send(self, status, body=b"", content_type="application/json; charset=utf-8"):
@@ -250,20 +306,24 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status, message):
         self._json(status, {"error": message})
 
-    def _read_json(self):
-        # Requiring a JSON content type also blocks cross-site form posts: a browser must send
-        # a CORS preflight for it, and this server never approves one.
-        if not self.headers.get("Content-Type", "").startswith("application/json"):
-            raise BadRequest("Wymagany Content-Type: application/json.")
+    def _read_body(self, limit, too_big):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise BadRequest("Nieprawidłowy Content-Length.")
         # A negative length would make rfile.read() wait for the client to close the connection.
-        if not 0 <= length <= MAX_BODY_BYTES:
-            raise BadRequest("Przepis jest za duży." if length > 0 else "Nieprawidłowy Content-Length.")
+        if not 0 <= length <= limit:
+            raise BadRequest(too_big if length > 0 else "Nieprawidłowy Content-Length.")
+        return self.rfile.read(length)
+
+    def _read_json(self):
+        # Requiring a JSON content type also blocks cross-site form posts: a browser must send
+        # a CORS preflight for it, and this server never approves one.
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            raise BadRequest("Wymagany Content-Type: application/json.")
+        body = self._read_body(MAX_BODY_BYTES, "Przepis jest za duży.")
         try:
-            return json.loads(self.rfile.read(length) or b"null")
+            return json.loads(body or b"null")
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise BadRequest("Nieprawidłowy JSON.")
 
@@ -287,6 +347,9 @@ class Handler(BaseHTTPRequestHandler):
                 name = path[len("/recipes/"):-len(".md")]
                 self._send(HTTPStatus.OK, self.store.raw(name), "text/markdown; charset=utf-8")
                 return
+            if method == "POST" and path == "/api/voice-search":
+                self._voice_search()
+                return
             name = self._route()
             if method == "GET" and name is None:
                 self._json(HTTPStatus.OK, self.store.list())
@@ -308,6 +371,27 @@ class Handler(BaseHTTPRequestHandler):
         except FileNotFoundError:
             self._error(HTTPStatus.NOT_FOUND, "Nie ma takiego przepisu.")
 
+    def _voice_search(self):
+        """Reader's voice search: 16 kHz 16-bit mono PCM in; plain text out, easy to parse on
+        the device: "q: <what was heard>", then one recipe file name per line."""
+        if not self.stt_url:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, "Rozpoznawanie mowy nie jest skonfigurowane.")
+            return
+        audio = self._read_body(MAX_AUDIO_BYTES, "Nagranie jest za długie.")
+        request = urllib.request.Request(self.stt_url, data=audio, method="POST",
+                                         headers={"Content-Type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                text = json.loads(response.read())["text"].strip()
+        except (OSError, ValueError, KeyError) as e:
+            print(f"voice search: speech service failed: {e}", flush=True)
+            self._error(HTTPStatus.BAD_GATEWAY, "Rozpoznawanie mowy nie odpowiada.")
+            return
+        names = search(self.store.list(), text)
+        print(f"voice search: {text!r} -> {len(names)} recipes", flush=True)
+        body = "".join([f"q: {' '.join(text.split())}\n"] + [f"{n}.md\n" for n in names[:50]])
+        self._send(HTTPStatus.OK, body.encode("utf-8"), "text/plain; charset=utf-8")
+
     def do_GET(self):
         self._handle("GET")
 
@@ -321,8 +405,8 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("DELETE")
 
 
-def make_server(directory, host, port):
-    handler = type("BoundHandler", (Handler,), {"store": Store(directory)})
+def make_server(directory, host, port, stt_url=None):
+    handler = type("BoundHandler", (Handler,), {"store": Store(directory), "stt_url": stt_url})
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -331,8 +415,9 @@ def main():
     parser.add_argument("--dir", default="recipes", help="folder with recipe .md files")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8082)
+    parser.add_argument("--stt", help="speech-to-text URL for voice search, e.g. http://stt:8083/transcribe")
     args = parser.parse_args()
-    server = make_server(args.dir, args.host, args.port)
+    server = make_server(args.dir, args.host, args.port, args.stt)
     print(f"eCookBook: serving {Path(args.dir).resolve()} on http://{args.host}:{args.port}", flush=True)
     server.serve_forever()
 

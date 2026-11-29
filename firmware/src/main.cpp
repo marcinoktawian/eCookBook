@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <sstream>
 #include <GxEPD2_BW.h>
 #include <HTTPClient.h>
 #include <JPEGDEC.h>
@@ -6,6 +7,7 @@
 #include <SPI.h>
 #include <U8g2_for_Adafruit_GFX.h>
 #include <WiFi.h>
+#include <driver/i2s.h>
 #include <driver/rtc_io.h>
 #include <mbedtls/sha256.h>
 
@@ -27,6 +29,10 @@ constexpr int EPD_BUSY = 13;
 constexpr int SD_CS = 14;
 constexpr int SD_POWER = 16;  // HIGH powers the card
 constexpr int BATTERY_ADC = 1;      // battery through a 10k/10k divider
+constexpr int MIC_CLK = 42;         // PDM microphone (Seeed reTerminal E docs)
+constexpr int MIC_DATA = 41;
+constexpr int MIC_POWER = 38;       // HIGH powers the microphone
+constexpr int BUZZER = 45;
 constexpr int BATTERY_ENABLE = 21;  // HIGH connects the divider
 constexpr float BATTERY_DIVIDER = 2.0f;
 
@@ -87,7 +93,8 @@ Screen screen = Screen::Tags;
 std::vector<RecipeInfo> catalog;
 std::vector<TagEntry> tags;  // tags[0] is the "all recipes" entry
 size_t tagSel = 0;
-std::vector<size_t> listed;  // indexes into `catalog` for the chosen tag
+std::vector<size_t> listed;  // indexes into `catalog` for the chosen tag or voice search
+std::string listTitle;       // header of the recipe list: the tag, or what voice search heard
 size_t recipeSel = 0;
 
 Recipe recipe;
@@ -259,7 +266,7 @@ void draw(bool full) {
                full, "bateria " + std::to_string(batteryPercent(readBatteryMillivolts())) + "%");
       break;
     case Screen::Recipes:
-      drawList(tags[tagSel].name, listed.size(), recipeSel,
+      drawList(listTitle, listed.size(), recipeSel,
                [](size_t i, std::string &left, std::string &) { left = catalog[listed[i]].title; },
                full);
       break;
@@ -501,12 +508,19 @@ std::string syncOverWifi(const std::string &server) {
 }
 
 // Runs one sync and returns the line to show on screen.
-std::string syncRecipes() {
+// Reads /config.txt. Returns an error for the screen, or nullptr.
+const char *loadConfig(Config &config) {
   std::string text;
   if (!sdReady) return "Brak karty SD";
   if (!readFile(CONFIG_PATH, text)) return "Brak pliku /config.txt na karcie";
-  const Config config = parseConfig(text);
+  config = parseConfig(text);
   if (config.ssid.empty() || config.server.empty()) return "Uzupełnij wifi_ssid i server w /config.txt";
+  return nullptr;
+}
+
+std::string syncRecipes() {
+  Config config;
+  if (const char *error = loadConfig(config)) return error;
 
   showMessage("Synchronizacja...");
   SD.mkdir(RECIPES_DIR);
@@ -517,6 +531,122 @@ std::string syncRecipes() {
   WiFi.mode(WIFI_OFF);  // the radio is the biggest battery drain
   Serial.printf("Sync: %s\n", result.c_str());
   return result;
+}
+
+// --- Voice search ----------------------------------------------------------------------
+
+constexpr const char *VOICE_FILE = "/voice.pcm";
+constexpr uint32_t VOICE_MAX_MS = 5000;
+constexpr size_t VOICE_MIN_BYTES = 16000;  // 0.5 s: shorter is a slip of the finger
+constexpr int MAX_RESULTS_BYTES = 8 * 1024;
+
+// Records 16 kHz 16-bit mono to VOICE_FILE while the left key is held (at most 5 s). Writing to
+// the card, not RAM, keeps a 160 KB buffer out of the heap. Returns the bytes recorded.
+size_t recordVoice() {
+  pinMode(MIC_POWER, OUTPUT);
+  digitalWrite(MIC_POWER, HIGH);
+  i2s_config_t cfg = {};
+  cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_PDM);
+  cfg.sample_rate = 16000;
+  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  cfg.channel_format = I2S_CHANNEL_FMT_ONLY_LEFT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.dma_buf_count = 8;
+  cfg.dma_buf_len = 256;
+  i2s_pin_config_t pins = {};
+  pins.mck_io_num = pins.bck_io_num = pins.data_out_num = I2S_PIN_NO_CHANGE;
+  pins.ws_io_num = MIC_CLK;  // PDM clock
+  pins.data_in_num = MIC_DATA;
+  size_t total = 0;
+  File f = SD.open(VOICE_FILE, FILE_WRITE);
+  if (f && i2s_driver_install(I2S_NUM_0, &cfg, 0, nullptr) == ESP_OK) {
+    i2s_set_pin(I2S_NUM_0, &pins);
+    tone(BUZZER, 2000, 80);  // "speak now": the long press is only recognised after 0.6 s
+    delay(100);
+    i2s_zero_dma_buffer(I2S_NUM_0);
+    uint8_t buf[1024];
+    const uint32_t start = millis();
+    while (digitalRead(KEY_LEFT) == LOW && millis() - start < VOICE_MAX_MS) {
+      size_t got = 0;
+      i2s_read(I2S_NUM_0, buf, sizeof(buf), &got, pdMS_TO_TICKS(100));
+      total += f.write(buf, got);
+    }
+    i2s_driver_uninstall(I2S_NUM_0);
+    tone(BUZZER, 1000, 80);  // recording over
+  }
+  f.close();
+  digitalWrite(MIC_POWER, LOW);
+  Serial.printf("Voice: recorded %.1f s\n", total / 32000.0);
+  return total;
+}
+
+// Sends the recording; fills `heard` and `names` from the reply ("q: ...", then file names).
+const char *postVoice(const std::string &server, std::string &heard, std::vector<std::string> &names) {
+  File f = SD.open(VOICE_FILE);
+  if (!f) return "Nie mogę odczytać nagrania";
+  HTTPClient http;
+  http.setTimeout(30000);  // speech recognition takes a few seconds on the NAS
+  if (!http.begin((server + "/api/voice-search").c_str())) return "Serwer nie odpowiada";
+  http.addHeader("Content-Type", "application/octet-stream");
+  const int code = http.sendRequest("POST", &f, f.size());
+  const int size = http.getSize();
+  const String body = code == HTTP_CODE_OK && size >= 0 && size <= MAX_RESULTS_BYTES ? http.getString() : String();
+  http.end();
+  f.close();
+  Serial.printf("Voice: HTTP %d\n", code);
+  if (code != HTTP_CODE_OK) return code == 502 ? "Rozpoznawanie mowy nie odpowiada" : "Serwer nie odpowiada";
+
+  std::istringstream lines(std::string(body.c_str(), body.length()));
+  std::string line;
+  while (std::getline(lines, line)) {
+    if (line.rfind("q: ", 0) == 0) {
+      heard = line.substr(3);
+    } else if (isSafeRecipeFile(line)) {  // reply from the network: only names we could have
+      names.push_back(line);
+    }
+  }
+  return nullptr;
+}
+
+void voiceSearch() {
+  Config config;
+  const char *error = loadConfig(config);
+  const size_t recorded = error ? 0 : recordVoice();
+  if (!error && recorded < VOICE_MIN_BYTES) {
+    SD.remove(VOICE_FILE);
+    return;  // released right after the beep: nothing to search, the screen stays as it is
+  }
+
+  std::string heard;
+  std::vector<std::string> names;
+  if (!error) {
+    showMessage("Szukam...");
+    const std::string wifiError = connectWifi(config);
+    error = wifiError.empty() ? postVoice(config.server, heard, names) : "Brak połączenia z Wi-Fi";
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
+  SD.remove(VOICE_FILE);
+  Serial.printf("Voice: heard \"%s\", %u recipes\n", heard.c_str(), unsigned(names.size()));
+
+  listed.clear();
+  for (const std::string &name : names) {
+    const std::string path = std::string(RECIPES_DIR) + "/" + name;
+    for (size_t i = 0; i < catalog.size(); ++i) {
+      if (catalog[i].path == path) listed.push_back(i);
+    }
+  }
+  if (listed.empty()) {
+    showMessage(error ? error : heard.empty() ? "Nic nie usłyszałem" : ("Nic dla \"" + heard + "\"").c_str());
+    delay(2500);
+    screen = Screen::Tags;
+    draw(true);
+    return;
+  }
+  listTitle = "»" + heard + "«";
+  recipeSel = 0;
+  screen = Screen::Recipes;
+  draw(true);
 }
 
 // --- Navigation ------------------------------------------------------------------------
@@ -539,6 +669,7 @@ bool handle(const KeyEvent &e) {
     case Screen::Tags:
       if (open) {
         listed = recipesWithTag(catalog, tagSel == 0 ? "" : tags[tagSel].name);
+        listTitle = tags[tagSel].name;
         recipeSel = 0;
         screen = Screen::Recipes;
         return true;
@@ -617,12 +748,18 @@ void restoreState() {
   }
   if (saved.screen == Screen::Tags) return;
 
-  listed = recipesWithTag(catalog, tagSel == 0 ? "" : tags[tagSel].name);
-  for (size_t i = 0; i < listed.size(); ++i) {
-    if (catalog[listed[i]].path == saved.recipePath) {
-      recipeSel = i;
-      screen = Screen::Recipes;
+  // A recipe opened from voice search results is not in the saved tag's list: look in "all".
+  for (int attempt = 0; attempt < 2 && screen != Screen::Recipes; ++attempt) {
+    if (attempt) tagSel = 0;
+    listed = recipesWithTag(catalog, tagSel == 0 ? "" : tags[tagSel].name);
+    listTitle = tags[tagSel].name;
+    for (size_t i = 0; i < listed.size(); ++i) {
+      if (catalog[listed[i]].path == saved.recipePath) {
+        recipeSel = i;
+        screen = Screen::Recipes;
+      }
     }
+    if (saved.screen == Screen::Recipes) break;  // a plain list restores to its tag
   }
   if (screen != Screen::Recipes || saved.screen != Screen::Recipe) return;
   if (!openRecipe(catalog[listed[recipeSel]])) return;
@@ -819,9 +956,12 @@ void loop() {
   bool screenChanged = false;
   bool sync = false;
   bool sleep = false;
+  bool voice = false;
   do {
     if (e.press == Press::Long && e.pin == KEY_RIGHT && (catalog.empty() || screen == Screen::Tags)) {
       sync = true;
+    } else if (e.press == Press::Long && e.pin == KEY_LEFT && screen == Screen::Tags && !catalog.empty()) {
+      voice = true;
     } else if (e.press == Press::Long && e.pin == KEY_GREEN) {
       sleep = true;
     } else if (!catalog.empty()) {
@@ -829,6 +969,12 @@ void loop() {
     }
   } while (xQueueReceive(keyEvents, &e, 0) == pdTRUE);
 
+  if (voice) {
+    voiceSearch();
+    xQueueReset(keyEvents);  // the key is released by now; nothing queued during the search counts
+    lastActivityMs = millis();
+    return;
+  }
   if (sleep) {
     // The long press fired at Button::kLongMs; keep watching the green key to tell a plain
     // sleep (released early) from the wallpaper (still held at WALLPAPER_HOLD_MS).

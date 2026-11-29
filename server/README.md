@@ -13,7 +13,10 @@ python3 -m unittest discover server
 ## Na pi-nas (OMV)
 
 - **Stos:** `ecookbook` we wtyczce Compose w OMV, z treścią z [compose.yml](compose.yml).
-- **Kod:** `appdata/ecookbook/app/`, czyli kopia `serve.py` i `web/`, montowana tylko do odczytu.
+- **Kod:** `appdata/ecookbook/app/`, czyli kopia `serve.py`, `web/` i `stt/`, montowana tylko do odczytu.
+- **Rozpoznawanie mowy:** kontener `ecookbook-stt` (budowany z [stt/](stt/)), bez portu na
+  hoście; woła go tylko `ecookbook` (`POST /api/voice-search`). Model whisper small
+  (~500 MB) leży w `appdata/ecookbook/stt-cache/`.
 - **Przepisy:** `appdata/ecookbook/recipes/`. Usunięte przepisy trafiają do `recipes/.trash/`.
 - **Adres:** `http://ecookbook.pi-nas.lan` przez Caddy (blok w `appdata/caddy/Caddyfile`).
   Strona jest dostępna dla wszystkich domowników w sieci domowej i przez Tailscale.
