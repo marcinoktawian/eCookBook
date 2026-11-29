@@ -23,9 +23,9 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 - Wyszukiwanie głosowe: na ekranie tagów trzymasz lewy przycisk i mówisz (do 5 s),
   np. „coś z cukinią”. Mowę rozpoznaje serwer (faster-whisper, model small, ok. 7 s),
   a czytnik pokazuje pasujące przepisy.
-- Głęboki sen po 3 minutach albo na żądanie. Ekran dalej pokazuje stronę, z księżycem
+- Głęboki sen po 3 minutach bez naciśnięcia. Ekran dalej pokazuje stronę, z księżycem
   w rogu, a urządzenie budzi się na tej samej stronie.
-- Tapeta: losowe zdjęcie z karty, pokazywane przed uśpieniem.
+- Tapeta: losowe zdjęcie z karty, pokazywane po przytrzymaniu zielonego, potem sen.
 - Poziom baterii w nagłówku listy tagów.
 
 **Aplikacja WWW** (`http://ecookbook.pi-nas.lan`, sieć domowa i Tailscale)
@@ -39,12 +39,12 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 
 | | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
 |---|---|---|---|---|---|---|
-| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | sen; ponad 3 s: tapeta |
-| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
-| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | tapeta i sen |
+| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | tapeta i sen |
+| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | tapeta i sen |
 
 Krótko zawsze porusza po ekranie, długo lewy zawsze cofa (na ekranie głównym: mówisz),
-długo zielony zawsze usypia.
+długo zielony zawsze pokazuje tapetę i usypia.
 
 Listy zawijają się (z ostatniej pozycji na pierwszą), a strony przepisu zatrzymują się na
 końcach. Każdy przycisk budzi uśpione urządzenie.

@@ -21,12 +21,12 @@ Seeed reTerminal E1001:
 
 | | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
 |---|---|---|---|---|---|---|
-| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | sen; ponad 3 s: tapeta |
-| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | sen; ponad 3 s: tapeta |
-| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | sen; ponad 3 s: tapeta |
+| **Tagi** | w górę | w dół | otwórz | szukaj głosem (trzymaj i mów) | synchronizacja | tapeta i sen |
+| **Lista przepisów** | w górę | w dół | otwórz | wstecz | następna strona listy | tapeta i sen |
+| **Przepis** | poprzednia strona | następna strona | składniki ⇄ przygotowanie | wstecz | — | tapeta i sen |
 
 Krótko zawsze porusza po ekranie, długo lewy zawsze cofa (na ekranie głównym: mówisz),
-długo zielony zawsze usypia.
+długo zielony zawsze pokazuje tapetę i usypia.
 
 - **Tagi:** lista tagów, np. `mięso`, `wegetariańskie`, `włoskie`, `azjatyckie`, z liczbą
   przepisów przy każdym. Jest też pozycja „Wszystkie”.
@@ -36,11 +36,10 @@ długo zielony zawsze usypia.
   kolumnie, podzielone na strony. Zielony przycisk z dowolnej strony przygotowania przeskakuje
   do składników, a drugie naciśnięcie wraca dokładnie na tę stronę, z której przyszedłeś.
   W nagłówku jest tytuł, nazwa sekcji i numer strony w tej sekcji.
-- **Usypianie:** po 3 minutach bez naciśnięcia albo po przytrzymaniu zielonego urządzenie
-  przechodzi w głęboki sen. Ekran odświeża się z księżycem w prawym dolnym rogu i dalej
+- **Usypianie:** po 3 minutach bez naciśnięcia urządzenie przechodzi w głęboki sen. Ekran odświeża się z księżycem w prawym dolnym rogu i dalej
   pokazuje ostatnią stronę, więc przepis widać podczas gotowania. Dowolny przycisk budzi
   urządzenie na tej samej stronie.
-- **Tapeta:** zielony przytrzymany ponad 3 sekundy pokazuje losowe zdjęcie JPG z folderu
+- **Tapeta:** długo zielony pokazuje losowe zdjęcie JPG z folderu
   `/wallpaper` na karcie (przycięte do ekranu, czarno-białe z rozpraszaniem) i usypia
   urządzenie. Po obudzeniu zaczyna się od listy tagów.
 - **Bateria:** procent naładowania w nagłówku listy tagów.
