@@ -32,8 +32,6 @@ struct Section {
   std::string name;
 };
 
-std::vector<Section> findSections(const std::vector<Page> &pages);
-
 // Index into `sections` of the section that `page` belongs to, or -1 before the first heading.
 int sectionOfPage(const std::vector<Section> &sections, size_t page);
 

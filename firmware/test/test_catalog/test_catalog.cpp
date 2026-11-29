@@ -46,13 +46,8 @@ void test_filters_by_tag_and_sorts_by_title() {
 }
 
 void test_green_key_cycles_between_sections() {
-  const std::vector<Page> pages = {
-      {{Block::Heading, "Składniki", true}, {Block::Bullet, "a", true}},
-      {{Block::Bullet, "b", true}},
-      {{Block::Heading, "Przygotowanie", true}, {Block::Text, "c", true}},
-      {{Block::Text, "d", true}}};
-  const auto sections = findSections(pages);
-  TEST_ASSERT_EQUAL(2, sections.size());
+  // Ingredients on pages 0-1, preparation on pages 2-3.
+  const std::vector<Section> sections = {{0, "Składniki"}, {2, "Przygotowanie"}};
   TEST_ASSERT_EQUAL(0, sectionOfPage(sections, 1));  // page 2 of "Składniki"
   TEST_ASSERT_EQUAL(1, sectionOfPage(sections, 3));
   TEST_ASSERT_EQUAL(2, nextSectionPage(sections, 0));
@@ -60,10 +55,9 @@ void test_green_key_cycles_between_sections() {
   TEST_ASSERT_EQUAL(0, nextSectionPage(sections, 3));  // wraps back to the ingredients
 }
 
-void test_green_key_does_nothing_without_headings() {
-  const std::vector<Page> pages = {{{Block::Text, "a", true}}, {{Block::Text, "b", true}}};
+void test_green_key_does_nothing_without_sections() {
   int returnPage = -1;
-  TEST_ASSERT_EQUAL(1, toggleIngredients(findSections(pages), 1, returnPage));
+  TEST_ASSERT_EQUAL(1, toggleIngredients({}, 1, returnPage));
 }
 
 void test_green_key_returns_to_the_exact_page_after_checking_ingredients() {
@@ -96,7 +90,7 @@ int main() {
   RUN_TEST(test_collects_tags_with_counts_in_polish_order);
   RUN_TEST(test_filters_by_tag_and_sorts_by_title);
   RUN_TEST(test_green_key_cycles_between_sections);
-  RUN_TEST(test_green_key_does_nothing_without_headings);
+  RUN_TEST(test_green_key_does_nothing_without_sections);
   RUN_TEST(test_green_key_returns_to_the_exact_page_after_checking_ingredients);
   RUN_TEST(test_green_key_returns_even_after_flipping_within_ingredients);
   RUN_TEST(test_green_key_from_ingredients_without_memory_goes_to_preparation);
