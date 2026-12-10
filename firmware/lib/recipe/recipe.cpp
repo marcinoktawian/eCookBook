@@ -112,8 +112,11 @@ RecipeLayout layoutRecipe(const std::vector<Block> &blocks, int fullWidthPx, int
 
   RecipeLayout layout;
   if (!ingredients.empty()) {
-    const std::vector<Page> columns =
-        paginate(ingredients, columnWidthPx, bulletIndentPx, linesPerColumn, measure);
+    // A short list that fits one screen-wide column stays one column: no needless wrapping.
+    const std::vector<Page> wide = paginate(ingredients, fullWidthPx, bulletIndentPx, linesPerColumn, measure);
+    const std::vector<Page> columns = wide.size() == 1
+        ? wide
+        : paginate(ingredients, columnWidthPx, bulletIndentPx, linesPerColumn, measure);
     for (size_t i = 0; i < columns.size(); i += 2) {
       std::vector<Page> screen = {columns[i]};
       if (i + 1 < columns.size()) screen.push_back(columns[i + 1]);

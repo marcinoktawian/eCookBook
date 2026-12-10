@@ -39,11 +39,11 @@ std::vector<std::string> wrapText(const std::string &text, int widthPx, Block::K
 std::vector<Page> paginate(const std::vector<Block> &blocks, int widthPx, int bulletIndentPx,
                            size_t linesPerPage, const Measure &measure);
 
-// A recipe laid out for the screen: ingredients first, two columns per screen, then the
-// preparation one column wide. The section headings themselves are left out: the screen
+// A recipe laid out for the screen: ingredients first, two columns per screen (one screen-wide
+// column when they all fit in it), then the preparation one column wide. The section headings themselves are left out: the screen
 // header names the section instead.
 struct RecipeLayout {
-  std::vector<std::vector<Page>> screens;  // each screen: 2 columns (ingredients) or 1 (preparation)
+  std::vector<std::vector<Page>> screens;  // each screen: 1 or 2 columns (ingredients) or 1 (preparation)
   size_t ingredientScreens = 0;            // the first screens that hold ingredients
 };
 
