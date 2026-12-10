@@ -31,7 +31,7 @@ długo zielony zawsze pokazuje tapetę i usypia.
 - **Tagi:** lista tagów, np. `mięso`, `wegetariańskie`, `włoskie`, `azjatyckie`, z liczbą
   przepisów przy każdym. Jest też pozycja „Wszystkie”.
 - **Lista przepisów:** tytuły przepisów z wybranym tagiem, ułożone alfabetycznie.
-- **Przepis:** otwiera się na składnikach w dwóch kolumnach; gdy nie mieszczą się na jednym
+- **Przepis:** otwiera się na składnikach (krótka lista w jednej kolumnie, dłuższa w dwóch); gdy nie mieszczą się na jednym
   ekranie, na dole jest „ciąg dalszy składników »”. Dalej idzie przygotowanie w jednej
   kolumnie, podzielone na strony. Zielony przycisk z dowolnej strony przygotowania przeskakuje
   do składników, a drugie naciśnięcie wraca dokładnie na tę stronę, z której przyszedłeś.

@@ -89,6 +89,16 @@ void test_layout_puts_ingredients_in_two_columns_then_preparation() {
   TEST_ASSERT_EQUAL_STRING("1. Gotuj.", l.screens[2][0][0].text.c_str());  // heading dropped
 }
 
+void test_layout_keeps_a_short_ingredient_list_in_one_wide_column() {
+  // "aaaa bbbb" (90 px) wraps in a 50 px column but fits the 100 px screen width.
+  std::vector<Block> blocks = {{Block::Heading, "Składniki"}, {Block::Bullet, "aaaa bbbb"}, {Block::Bullet, "x"}};
+  const RecipeLayout l = layoutRecipe(blocks, 100, 50, 0, 2, 10, measure);
+  TEST_ASSERT_EQUAL(1, l.ingredientScreens);
+  TEST_ASSERT_EQUAL(1, l.screens[0].size());
+  TEST_ASSERT_EQUAL(2, l.screens[0][0].size());
+  TEST_ASSERT_EQUAL_STRING("aaaa bbbb", l.screens[0][0][0].text.c_str());
+}
+
 void test_layout_without_ingredients_heading_is_all_preparation() {
   const RecipeLayout l = layoutRecipe({{Block::Text, "a"}, {Block::Bullet, "b"}}, 100, 50, 0, 2, 10, measure);
   TEST_ASSERT_EQUAL(0, l.ingredientScreens);
@@ -109,6 +119,7 @@ int main() {
   RUN_TEST(test_page_does_not_start_with_spacer);
   RUN_TEST(test_bullet_lines_are_narrower_and_marked_first);
   RUN_TEST(test_layout_puts_ingredients_in_two_columns_then_preparation);
+  RUN_TEST(test_layout_keeps_a_short_ingredient_list_in_one_wide_column);
   RUN_TEST(test_layout_without_ingredients_heading_is_all_preparation);
   RUN_TEST(test_layout_of_empty_recipe_still_has_a_screen);
   return UNITY_END();

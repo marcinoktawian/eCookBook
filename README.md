@@ -16,7 +16,7 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 **Czytnik E1001**
 - Przeglądanie przepisów po tagach: tagi → lista przepisów → przepis, w polskiej kolejności
   alfabetycznej, z polskimi znakami.
-- Przepis: składniki w dwóch kolumnach, potem przygotowanie na stronach. Zielony przycisk przeskakuje do składników i wraca na stronę,
+- Przepis: składniki w jednej kolumnie, a gdy się nie mieszczą, w dwóch, potem przygotowanie na stronach. Zielony przycisk przeskakuje do składników i wraca na stronę,
   z której przyszedłeś.
 - Synchronizacja z serwerem przez Wi-Fi: pobiera tylko nowe i zmienione przepisy, każdy
   sprawdzany skrótem SHA-256.
