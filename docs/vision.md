@@ -35,7 +35,9 @@ długo zielony zawsze pokazuje tapetę i usypia.
   ekranie, na dole jest „ciąg dalszy składników »”. Dalej idzie przygotowanie w jednej
   kolumnie, podzielone na strony. Zielony przycisk z dowolnej strony przygotowania przeskakuje
   do składników, a drugie naciśnięcie wraca dokładnie na tę stronę, z której przyszedłeś.
-  W nagłówku jest tytuł, nazwa sekcji i numer strony w tej sekcji.
+  W nagłówku jest tytuł (za długi kończy się „...”) i numer strony, gdy stron jest więcej.
+  Pod kreską tagi przepisu w czarnych zaokrąglonych prostokątach; te, które się nie mieszczą,
+  zastępuje „...”.
 - **Usypianie:** po 3 minutach bez naciśnięcia urządzenie przechodzi w głęboki sen. Ekran odświeża się z księżycem w prawym dolnym rogu i dalej
   pokazuje ostatnią stronę, więc przepis widać podczas gotowania. Dowolny przycisk budzi
   urządzenie na tej samej stronie.

@@ -68,11 +68,17 @@ constexpr size_t LINES_PER_COLUMN = LINES_PER_PAGE - 1;  // leaves the bottom li
 constexpr int COLUMN_GAP = 24;
 constexpr int ROW_HEIGHT = 36;
 constexpr size_t ROWS_PER_PAGE = 11;
+constexpr int TAG_ROW = 32;    // the recipe's tags under the rule; the body moves down by this
+constexpr int TAG_HEIGHT = 28;
+constexpr int TAG_PAD = 10;
+constexpr int TAG_GAP = 8;
 
 const uint8_t *const FONT_TITLE = u8g2_font_ncenB24_te;
 const uint8_t *const FONT_HEADING = u8g2_font_ncenB18_te;
 const uint8_t *const FONT_BODY = u8g2_font_ncenR18_te;
 const uint8_t *const FONT_SMALL = u8g2_font_ncenR14_te;
+// Bold: thin white strokes on black are hard to read on e-ink.
+const uint8_t *const FONT_TAG = u8g2_font_ncenB14_te;
 
 SPIClass spiBus(HSPI);
 GxEPD2_BW<GxEPD2_750_GDEY075T7, GxEPD2_750_GDEY075T7::HEIGHT> display(
@@ -135,13 +141,24 @@ void beginDraw(bool full) {
   display.firstPage();
 }
 
+// `text` cut on a UTF-8 boundary and ended with "..." so it fits `width` in the current font.
+std::string fitText(std::string text, int width) {
+  if (u8g2.getUTF8Width(text.c_str()) <= width) return text;
+  while (!text.empty() && u8g2.getUTF8Width((text + "...").c_str()) > width) {
+    do text.pop_back(); while (!text.empty() && (text.back() & 0xC0) == 0x80);
+  }
+  while (!text.empty() && (text.back() == ' ' || text.back() == ',')) text.pop_back();
+  return text + "...";
+}
+
 void drawHeader(const std::string &title, const std::string &label) {
   u8g2.setForegroundColor(GxEPD_BLACK);
   u8g2.setFont(FONT_SMALL);
   const int labelWidth = u8g2.getUTF8Width(label.c_str());
   u8g2.drawUTF8(display.width() - MARGIN - labelWidth, HEADER_BASELINE, label.c_str());
   u8g2.setFont(FONT_TITLE);
-  u8g2.drawUTF8(MARGIN, HEADER_BASELINE, title.c_str());
+  const int titleWidth = display.width() - 2 * MARGIN - (label.empty() ? 0 : labelWidth + 16);
+  u8g2.drawUTF8(MARGIN, HEADER_BASELINE, fitText(title, titleWidth).c_str());
   display.fillRect(MARGIN, RULE_Y, display.width() - 2 * MARGIN, 2, GxEPD_BLACK);
 }
 
@@ -205,8 +222,33 @@ void drawList(const std::string &title, size_t count, size_t selected,
 
 int columnWidth() { return (display.width() - 2 * MARGIN - COLUMN_GAP) / 2; }
 
+// The recipe's tags as white-on-black pills in one row under the rule; those that don't fit
+// become "...".
+void drawTags(const std::vector<std::string> &tagNames) {
+  u8g2.setFont(FONT_TAG);
+  const int top = RULE_Y + 8, right = display.width() - MARGIN, more = u8g2.getUTF8Width("...");
+  int x = MARGIN;
+  for (size_t i = 0; i < tagNames.size(); ++i) {
+    const int w = u8g2.getUTF8Width(tagNames[i].c_str()) + 2 * TAG_PAD;
+    const int limit = i + 1 == tagNames.size() ? right : right - TAG_GAP - more;
+    if (x + w > limit) {
+      u8g2.drawUTF8(x, top + 19, "...");
+      break;
+    }
+    display.fillRoundRect(x, top, w, TAG_HEIGHT, TAG_HEIGHT / 2, GxEPD_BLACK);
+    u8g2.setForegroundColor(GxEPD_WHITE);
+    u8g2.setBackgroundColor(GxEPD_BLACK);  // as in drawList: glyph cells get the background too
+    u8g2.drawUTF8(x + TAG_PAD, top + 19, tagNames[i].c_str());
+    u8g2.setForegroundColor(GxEPD_BLACK);
+    u8g2.setBackgroundColor(GxEPD_WHITE);
+    x += w + TAG_GAP;
+  }
+}
+
+int recipeBodyTop() { return BODY_TOP + (recipe.tags.empty() ? 0 : TAG_ROW); }
+
 void drawColumn(const Page &page, int left) {
-  int baseline = BODY_TOP + LINE_HEIGHT - 6;
+  int baseline = recipeBodyTop() + LINE_HEIGHT - 6;
   for (const Line &line : page) {
     u8g2.setFont(fontFor(line.kind));
     int x = left;
@@ -220,14 +262,10 @@ void drawColumn(const Page &page, int left) {
 }
 
 void drawRecipe(bool full) {
-  // Header: section name, plus the page within that section when it has more than one.
-  const bool ingredients = currentPage < layout.ingredientScreens;
-  const size_t first = ingredients ? 0 : layout.ingredientScreens;
-  const size_t count = ingredients ? layout.ingredientScreens : layout.screens.size() - first;
-  std::string label = ingredients ? "Składniki" : layout.ingredientScreens ? "Przygotowanie" : "";
-  if (count > 1) {
-    label += (label.empty() ? "" : " · ") + std::to_string(currentPage - first + 1) + "/" + std::to_string(count);
-  }
+  // Header: the page number when there is more than one. Bullets vs numbered steps already
+  // tell ingredients from preparation, so the section isn't named.
+  const size_t count = layout.screens.size();
+  const std::string label = count > 1 ? std::to_string(currentPage + 1) + "/" + std::to_string(count) : "";
   const bool moreIngredients = currentPage + 1 < layout.ingredientScreens;
   const std::vector<Page> &screenColumns = layout.screens[currentPage];
 
@@ -235,6 +273,7 @@ void drawRecipe(bool full) {
   do {
     display.fillScreen(GxEPD_WHITE);
     drawHeader(recipe.title, label);
+    drawTags(recipe.tags);
     drawColumn(screenColumns[0], MARGIN);
     if (screenColumns.size() > 1) drawColumn(screenColumns[1], MARGIN + columnWidth() + COLUMN_GAP);
     if (moreIngredients) {
@@ -339,8 +378,9 @@ bool openRecipe(const RecipeInfo &info) {
   if (!readFile(info.path.c_str(), text)) return false;
   recipe = parseRecipe(text);
   recipe.title = info.title;
+  const size_t tagLine = recipe.tags.empty() ? 0 : 1;  // the tag row takes one line's room
   layout = layoutRecipe(recipe.blocks, display.width() - 2 * MARGIN, columnWidth(), BULLET_INDENT,
-                        LINES_PER_COLUMN, LINES_PER_PAGE, measure);
+                        LINES_PER_COLUMN - tagLine, LINES_PER_PAGE - tagLine, measure);
   // The green key jumps between these two (see toggleIngredients).
   sections.clear();
   if (layout.ingredientScreens) sections.push_back({0, "Składniki"});
