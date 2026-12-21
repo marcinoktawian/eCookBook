@@ -26,6 +26,10 @@ MAX_BODY_BYTES = 64 * 1024
 MAX_AUDIO_BYTES = 6 * 16000 * 2  # 6 s of 16 kHz 16-bit mono: the reader records at most 5 s
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 WEB_DIR = Path(__file__).resolve().parent / "web"
+# The Android app's newest APK and its versionCode, put in web/app/ by android/publish.sh. The app
+# compares the version with its own and offers to install the update.
+APP_FILES = {"/app/version.txt": "text/plain; charset=utf-8",
+             "/app/eCookBook.apk": "application/vnd.android.package-archive"}
 
 INGREDIENTS = "Składniki"
 STEPS = "Przygotowanie"
@@ -428,6 +432,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path.startswith("/recipes/") and path.endswith(".md"):
                 name = path[len("/recipes/"):-len(".md")]
                 self._send(HTTPStatus.OK, self.store.raw(name), "text/markdown; charset=utf-8")
+                return
+            if method == "GET" and path in APP_FILES:
+                self._send(HTTPStatus.OK, (WEB_DIR / path.lstrip("/")).read_bytes(), APP_FILES[path])
                 return
             if method == "POST" and path == "/api/voice-search":
                 self._voice_search()
