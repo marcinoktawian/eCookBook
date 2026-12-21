@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -25,6 +26,9 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true  // the shopping list lives in localStorage
         web.addJavascriptInterface(Bridge(), "ecookbookApp")
         web.webViewClient = Client()
+        // Without a chrome client WebView drops confirm()/alert(): "Wyczyść" and "Usuń" got an instant
+        // "Cancel". The default one shows them as ordinary Android dialogs.
+        web.webChromeClient = WebChromeClient()
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(intent.dataString ?: HOME)
     }
 
