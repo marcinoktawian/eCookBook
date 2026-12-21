@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home server speaks plain http; allow that for it alone. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">ecookbook.pi-nas.lan</domain>
+    </domain-config>
+</network-security-config>

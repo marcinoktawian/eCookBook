@@ -333,7 +333,12 @@ function shoppingView() {
     ul.append(row);
   });
 
+  // In the Android app (window.ecookbookApp) sharing goes through Android's own share menu, and a
+  // .txt download has nowhere to go.
+  const inApp = Boolean(window.ecookbookApp);
+  const canShare = inApp || Boolean(navigator.share);
   const share = async () => {
+    if (inApp) return window.ecookbookApp.share(shoppingText());
     try { await navigator.share({ title: "Lista zakupów", text: shoppingText() }); }
     catch (e) { if (e.name !== "AbortError") say(e.message); }
   };
@@ -356,9 +361,9 @@ function shoppingView() {
     h("p", { class: "hint" }, "Odznacz to, co już masz w domu. Przeciągnij za ≡, żeby zmienić kolejność."),
     ul,
     h("div", { class: "actions" },
-      navigator.share ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
-      h("button", { class: navigator.share ? "" : "primary", onclick: copy }, "Kopiuj"),
-      h("button", { onclick: download }, "Pobierz .txt"),
+      canShare ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
+      h("button", { class: canShare ? "" : "primary", onclick: copy }, "Kopiuj"),
+      inApp ? null : h("button", { onclick: download }, "Pobierz .txt"),
       h("button", { class: "danger", onclick: () => {
         if (!confirm("Wyczyścić listę zakupów?")) return;
         cart = []; saveCart(); shoppingView();
