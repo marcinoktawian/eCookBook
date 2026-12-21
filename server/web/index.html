@@ -69,27 +69,29 @@ let recipes = [];
 let activeTag = "";
 let query = "";
 
-// Shopping list: one ordered list of items, [{ text, recipe, title, have }]; `recipe` is the
-// recipe's name, or "" for an item typed in by hand. Kept per device in localStorage; the page
-// still works (for this visit only) when storage is blocked.
-const CART_KEY = "ecookbook.shopping";
+// Shopping list: one list on the server, shared by every phone and browser, [{ id, text, recipe,
+// title, have }]; `recipe` is the recipe's name, or "" for an item typed in by hand. The last list
+// seen is kept in localStorage, so it can still be read without a connection.
+const OLD_CART_KEY = "ecookbook.shopping";  // the per-device list from before; moved to the server once
+const CACHE_KEY = "ecookbook.shopping.cache";
 let cart = [];
-let legacyCart = null;  // the old { recipeName: [indexes you have] }, converted once recipes load
-try {
-  const stored = JSON.parse(localStorage.getItem(CART_KEY));
-  if (Array.isArray(stored)) cart = stored; else if (stored) legacyCart = stored;
-} catch {}
-function saveCart() { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch {} }
+let cartOffline = false;
+try { cart = JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch {}
 const inCart = name => cart.some(item => item.recipe === name);
 
-// Where a new item goes in the list. Returns an index for cart.splice(index, 0, item).
-function placeFor(items, text) {
-  return items.length;
+function keepCart(items) {
+  cart = items;
+  cartOffline = false;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(items)); } catch {}
 }
-
-function addToCart(text, recipe = "", title = "") {
-  cart.splice(placeFor(cart, text), 0, { text, recipe, title, have: false });
+async function loadCart() {
+  // ?t= so neither the browser nor the app's offline cache can answer with an old list.
+  try { keepCart((await api("GET", `/api/shopping?t=${Date.now()}`)).items); }
+  catch { cartOffline = true; }
 }
+// Changes are sent as small operations (tick, add, move...), so two people at the shop never
+// undo each other's ticks. The answer is the whole new list.
+async function cartOp(op) { keepCart((await api("POST", "/api/shopping", op)).items); }
 
 // Tiny DOM helper: text always goes in as text nodes, never as HTML.
 function h(tag, attrs = {}, ...children) {
@@ -198,10 +200,11 @@ function listView() {
 }
 
 function recipeView(r) {
-  const cartButton = h("button", { onclick: () => {
-    if (inCart(r.name)) cart = cart.filter(item => item.recipe !== r.name);
-    else for (const ing of r.ingredients) addToCart(ing, r.name, r.title);
-    saveCart();
+  const cartButton = h("button", { onclick: async () => {
+    try {
+      await cartOp(inCart(r.name) ? { op: "removeRecipe", recipe: r.name }
+        : { op: "add", items: r.ingredients.map(text => ({ text, recipe: r.name, title: r.title })) });
+    } catch (e) { alert(`Nie udało się zmienić listy zakupów: ${e.message}`); }
     cartButton.textContent = inCart(r.name) ? "Usuń z listy zakupów" : "Dodaj do listy zakupów";
   } }, inCart(r.name) ? "Usuń z listy zakupów" : "Dodaj do listy zakupów");
 
@@ -285,10 +288,12 @@ async function copyText(text) {
 }
 
 // Drag by the handle to reorder. Pointer events work for mouse and touch alike; the row moves in
-// the page while dragging, and the new order is saved when it is dropped.
-function dragToReorder(ul, handle, row) {
+// the page while dragging, and the new place is sent when it is dropped.
+let dragging = false;
+function dragToReorder(ul, handle, row, save) {
   handle.addEventListener("pointerdown", e => {
     e.preventDefault();
+    dragging = true;
     row.classList.add("dragging");
     const move = ev => {
       const after = [...ul.children].find(li => li !== row && ev.clientY < li.getBoundingClientRect().top + li.offsetHeight / 2);
@@ -299,9 +304,8 @@ function dragToReorder(ul, handle, row) {
       window.removeEventListener("pointerup", drop);
       window.removeEventListener("pointercancel", drop);
       row.classList.remove("dragging");
-      cart = [...ul.children].map(li => cart[li.dataset.i]);
-      saveCart();
-      redrawShopping();
+      dragging = false;
+      save({ op: "move", id: row.dataset.id, before: row.nextElementSibling?.dataset.id ?? null });
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", drop);
@@ -309,48 +313,69 @@ function dragToReorder(ul, handle, row) {
   });
 }
 
-// Redraw the list in place after a change, without jumping back to the top.
-function redrawShopping() { const y = window.scrollY; shoppingView(); window.scrollTo(0, y); }
+// Redraw the list in place after a change, without jumping back to the top or out of the input.
+function redrawShopping(message = "") {
+  const y = window.scrollY;
+  const typing = document.activeElement?.matches(".add-item input");
+  shoppingView(message);
+  window.scrollTo(0, y);
+  if (typing) document.querySelector(".add-item input").focus();
+}
 
-function shoppingView() {
-  const notice = h("p", { class: "notice", role: "status" });
+// While the list is on screen, fetch what others changed every few seconds. Not while someone
+// is dragging a row or typing an item, so the redraw never takes it out of their hands.
+setInterval(async () => {
+  if (location.hash !== "#/shopping" || document.hidden || dragging || document.querySelector(".add-item input")?.value) return;
+  const state = () => JSON.stringify(cart) + cartOffline;
+  const before = state();
+  await loadCart();
+  if (state() !== before) redrawShopping();
+}, 4000);
+
+function shoppingView(message = "") {
+  const notice = h("p", { class: "notice", role: "status" }, message);
   const say = text => { notice.textContent = text; };
+  // Every change goes to the server; when it fails, show the server's list again rather than
+  // a change nobody else will see.
+  const save = async op => {
+    let failed = "";
+    try { await cartOp(op); }
+    catch (e) { failed = `Nie udało się zapisać zmiany: ${e.message}`; await loadCart(); }
+    redrawShopping(failed);
+  };
 
   const input = h("input", { type: "text", placeholder: "np. papier do pieczenia", "aria-label": "Dodaj produkt" });
   const addForm = h("form", { class: "add-item", onsubmit: e => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    addToCart(text);
-    saveCart();
-    redrawShopping();
-    document.querySelector(".add-item input").focus();
+    input.value = "";
+    save({ op: "add", items: [{ text }] });
   } }, input, h("button", { class: "primary" }, "Dodaj"));
+  const offline = cartOffline ? h("p", { class: "error" }, "Brak połączenia z domowym serwerem. To ostatnio wczytana lista, zmian teraz nie zapiszesz.") : null;
 
   if (!cart.length) {
-    show(header("Lista zakupów", "#/"), addForm,
-      h("p", { class: "empty" }, "Lista jest pusta. Dopisz coś powyżej albo otwórz przepis i wybierz „Dodaj do listy zakupów”."));
+    show(header("Lista zakupów", "#/"), addForm, offline,
+      h("p", { class: "empty" }, "Lista jest pusta. Dopisz coś powyżej albo otwórz przepis i wybierz „Dodaj do listy zakupów”."),
+      notice);
     return;
   }
 
   const ul = h("ul", { class: "shop" });
-  cart.forEach((item, i) => {
+  for (const item of cart) {
     const box = h("input", { type: "checkbox", checked: !item.have });
     const handle = h("span", { class: "handle", "aria-hidden": "true", title: "Przeciągnij, żeby przenieść" }, "≡");
-    const row = h("li", { "data-i": i, class: item.have ? "off" : "" },
+    const row = h("li", { "data-id": item.id, class: item.have ? "off" : "" },
       handle,
       h("label", { class: "check" }, box, h("span", {}, item.text, item.title ? h("small", {}, item.title) : null)),
-      h("button", { class: "remove", "aria-label": `Usuń ${item.text}`, onclick: () => {
-        cart.splice(i, 1); saveCart(); redrawShopping();
-      } }, "×"));
+      h("button", { class: "remove", "aria-label": `Usuń ${item.text}`, onclick: () => save({ op: "remove", id: item.id }) }, "×"));
     box.addEventListener("change", () => {
-      item.have = !box.checked;
-      row.classList.toggle("off", item.have);
-      saveCart();
+      row.classList.toggle("off", !box.checked);  // at once, before the server answers
+      save({ op: "have", id: item.id, have: !box.checked });
     });
-    dragToReorder(ul, handle, row);
+    dragToReorder(ul, handle, row, save);
     ul.append(row);
-  });
+  }
 
   const share = () => shareText("Lista zakupów", shoppingText());
   const copy = async () => {
@@ -369,15 +394,15 @@ function shoppingView() {
   show(
     header("Lista zakupów", "#/"),
     addForm,
-    h("p", { class: "hint" }, "Odznacz to, co już masz w domu. Przeciągnij za ≡, żeby zmienić kolejność."),
+    offline,
+    h("p", { class: "hint" }, "Lista jest wspólna dla wszystkich telefonów. Odznacz to, co już masz albo kupiłeś. Przeciągnij za ≡, żeby zmienić kolejność."),
     ul,
     h("div", { class: "actions" },
       canShare ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
       h("button", { class: canShare ? "" : "primary", onclick: copy }, "Kopiuj"),
       inApp ? null : h("button", { onclick: download }, "Pobierz .txt"),  // a download has nowhere to go in the app
       h("button", { class: "danger", onclick: () => {
-        if (!confirm("Wyczyścić listę zakupów?")) return;
-        cart = []; saveCart(); shoppingView();
+        if (confirm("Wyczyścić listę zakupów? Zniknie u wszystkich.")) save({ op: "clear" });
       } }, "Wyczyść")),
     notice);
 }
@@ -386,19 +411,33 @@ function shoppingView() {
 
 async function reload() {
   recipes = (await api("GET", "/api/recipes")).map(withSortedTags);
-  if (legacyCart) {  // one-time move from the per-recipe list: keeps what was on it and ticked off
-    for (const [name, have] of Object.entries(legacyCart)) {
+  await loadCart();
+  await moveOldCart();
+}
+
+// One-time move of this device's own list to the shared one. Only into an empty shared list,
+// so each phone doesn't add its copy of the same items on top.
+async function moveOldCart() {
+  let old;
+  try { old = JSON.parse(localStorage.getItem(OLD_CART_KEY)); } catch { return; }
+  if (!old || cartOffline) return;
+  let items = Array.isArray(old) ? old : [];
+  if (!Array.isArray(old)) {  // the even older { recipeName: [indexes you have] }
+    for (const [name, have] of Object.entries(old)) {
       const r = recipes.find(r => r.name === name);
-      if (r) r.ingredients.forEach((text, i) => cart.push({ text, recipe: r.name, title: r.title, have: have.includes(i) }));
+      if (r) r.ingredients.forEach((text, i) => items.push({ text, recipe: r.name, title: r.title, have: have.includes(i) }));
     }
-    legacyCart = null;
-    saveCart();
   }
+  if (!cart.length && items.length) {
+    try { await cartOp({ op: "add", items }); } catch { return; }  // try again next time
+  }
+  localStorage.removeItem(OLD_CART_KEY);
 }
 
 async function route() {
   const [, view, name] = location.hash.split("/");
   try {
+    if (view !== "edit" && view !== "new") await loadCart();  // someone else may have changed it
     if (view === "r") recipeView(await getRecipe(name));
     else if (view === "edit") formView(await getRecipe(name));
     else if (view === "new") formView(null);
