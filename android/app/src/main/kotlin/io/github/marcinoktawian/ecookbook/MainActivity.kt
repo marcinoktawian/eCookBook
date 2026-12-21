@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun share(text: String) = runOnUiThread {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            startActivity(Intent.createChooser(send, "Udostępnij listę zakupów"))
+            startActivity(Intent.createChooser(send, "Udostępnij"))
         }
 
         @JavascriptInterface
