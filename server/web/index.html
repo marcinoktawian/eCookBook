@@ -133,6 +133,24 @@ function wordMatches(q, w) {
   return misses === 1;
 }
 
+// In the Android app (window.ecookbookApp) sharing goes through Android's share menu; in a
+// browser through navigator.share, which only exists over HTTPS. Without either, no Share button.
+const inApp = Boolean(window.ecookbookApp);
+const canShare = inApp || Boolean(navigator.share);
+async function shareText(title, text) {
+  if (inApp) return window.ecookbookApp.share(text);
+  try { await navigator.share({ title, text }); }
+  catch (e) { if (e.name !== "AbortError") alert(e.message); }
+}
+
+// A recipe as plain text for a message or notes.
+function recipeText(r) {
+  const lines = [r.title];
+  if (r.ingredients.length) lines.push("", "Składniki:", ...r.ingredients.map(i => `- ${i}`));
+  if (r.steps.length) lines.push("", "Przygotowanie:", ...r.steps.map((s, n) => `${n + 1}. ${s}`));
+  return lines.join("\n") + "\n";
+}
+
 function header(title, back, extra) {
   return h("header", {},
     back ? h("a", { href: back, class: "button", "aria-label": "Wstecz" }, "←") : null,
@@ -196,6 +214,7 @@ function recipeView(r) {
     r.steps.length ? h("ol", {}, r.steps.map(s => h("li", {}, s))) : h("p", { class: "empty" }, "Brak."),
     h("div", { class: "actions" },
       cartButton,
+      canShare ? h("button", { onclick: () => shareText(r.title, recipeText(r)) }, "Udostępnij") : null,
       h("a", { href: `#/edit/${r.name}`, class: "button primary" }, "Edytuj"),
       h("button", { class: "danger", onclick: async () => {
         if (!confirm(`Usunąć „${r.title}”? Przepis trafi do kosza na serwerze.`)) return;
@@ -333,10 +352,7 @@ function shoppingView() {
     ul.append(row);
   });
 
-  const share = async () => {
-    try { await navigator.share({ title: "Lista zakupów", text: shoppingText() }); }
-    catch (e) { if (e.name !== "AbortError") say(e.message); }
-  };
+  const share = () => shareText("Lista zakupów", shoppingText());
   const copy = async () => {
     try { await copyText(shoppingText()); say("Skopiowano. Wklej listę w notatkach albo w wiadomości."); }
     catch (e) { say(e.message); }
@@ -356,9 +372,9 @@ function shoppingView() {
     h("p", { class: "hint" }, "Odznacz to, co już masz w domu. Przeciągnij za ≡, żeby zmienić kolejność."),
     ul,
     h("div", { class: "actions" },
-      navigator.share ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
-      h("button", { class: navigator.share ? "" : "primary", onclick: copy }, "Kopiuj"),
-      h("button", { onclick: download }, "Pobierz .txt"),
+      canShare ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
+      h("button", { class: canShare ? "" : "primary", onclick: copy }, "Kopiuj"),
+      inApp ? null : h("button", { onclick: download }, "Pobierz .txt"),  // a download has nowhere to go in the app
       h("button", { class: "danger", onclick: () => {
         if (!confirm("Wyczyścić listę zakupów?")) return;
         cart = []; saveCart(); shoppingView();

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A checklist: three ticked lines, for the "Lista zakupów" shortcut. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#2F6B4F" android:pathData="M24,0 A24,24 0 1,1 23.99,0 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M13,16 L15,18 L18,14 M22,16 L35,16 M13,24 L15,26 L18,22 M22,24 L35,24 M13,32 L15,34 L18,30 M22,32 L35,32" />
+</vector>

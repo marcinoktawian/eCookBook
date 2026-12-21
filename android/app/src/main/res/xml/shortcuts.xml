@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the icon: "Lista zakupów" opens the list directly (and can be dragged to the home screen). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shopping"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_shopping"
+        android:shortcutShortLabel="@string/shortcut_shopping">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.marcinoktawian.ecookbook"
+            android:targetClass="io.github.marcinoktawian.ecookbook.MainActivity"
+            android:data="http://ecookbook.pi-nas.lan/#/shopping" />
+    </shortcut>
+</shortcuts>

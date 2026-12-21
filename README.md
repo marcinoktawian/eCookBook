@@ -36,6 +36,12 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
   pozycje, przeciągać je, żeby zmienić kolejność, a to, co już masz, odznaczasz.
   Listę można skopiować albo pobrać jako `.txt`.
 
+**Aplikacja na Androida** (`android/`)
+- Ta sama strona w osobnej aplikacji: własna ikona, pełny ekran, bez paska adresu.
+- Przytrzymanie ikony daje skrót „Lista zakupów” (można go położyć na ekranie).
+- „Udostępnij” na liście zakupów otwiera systemowe menu udostępniania.
+- Bez połączenia z serwerem pokazuje ostatnio wczytane przepisy i listę zakupów.
+
 ## Obsługa czytnika
 
 | | Krótko lewy | Krótko prawy | Krótko zielony | Długo lewy | Długo prawy | Długo zielony |
@@ -99,6 +105,7 @@ server/                serwer i aplikacja WWW (Python, sama biblioteka standardo
   serve.py               API przepisów, indeks do synchronizacji, strona
   web/index.html         aplikacja WWW (bez frameworka)
   compose.yml            wdrożenie na pi-nas (OMV Compose za Caddy)
+android/               aplikacja na Androida: strona w pełnoekranowym WebView (Kotlin)
 docs/vision.md         opis docelowego efektu i decyzji projektowych
 recipes/               przykładowe przepisy
 ```
@@ -121,6 +128,11 @@ pio test -e native       # testy logiki na komputerze
 python3 server/serve.py --dir recipes --port 8082   # lokalnie: http://localhost:8082
 python3 -m unittest discover server                 # testy
 ```
+
+**Aplikacja na Androida** buduje się w GitHub Actions przy każdym pushu zmian w `android/`
+(workflow „Android APK”); plik APK jest w sekcji „Artifacts” przebiegu. Żeby kolejne wersje
+instalowały się jako aktualizacja, a nie osobna aplikacja, repozytorium potrzebuje sekretów
+`ECOOKBOOK_KEYSTORE_BASE64` i `ECOOKBOOK_KEYSTORE_PASSWORD` z kluczem podpisu.
 
 ## Stan
 
