@@ -1,3 +1,4 @@
 .pio/
 .vscode/
 graphify-out/
+server/web/app/

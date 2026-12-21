@@ -41,6 +41,9 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 - Przytrzymanie ikony daje skrót „Lista zakupów” (można go położyć na ekranie).
 - „Udostępnij” na liście zakupów otwiera systemowe menu udostępniania.
 - Bez połączenia z serwerem pokazuje ostatnio wczytane przepisy i listę zakupów.
+- Sama się aktualizuje: przy starcie sprawdza na domowym serwerze, czy jest nowsza wersja,
+  i proponuje ją zainstalować. Za pierwszym razem Android prosi o zgodę na instalowanie
+  aplikacji przez eCookBook.
 
 ## Obsługa czytnika
 
@@ -133,6 +136,8 @@ python3 -m unittest discover server                 # testy
 (workflow „Android APK”); plik APK jest w sekcji „Artifacts” przebiegu. Żeby kolejne wersje
 instalowały się jako aktualizacja, a nie osobna aplikacja, repozytorium potrzebuje sekretów
 `ECOOKBOOK_KEYSTORE_BASE64` i `ECOOKBOOK_KEYSTORE_PASSWORD` z kluczem podpisu.
+Gotową wersję wystawia się telefonom poleceniem `android/publish.sh` (najnowszy build z `main`,
+albo `android/publish.sh <id przebiegu>`): kopiuje APK i numer wersji na serwer do `web/app/`.
 
 ## Stan
 

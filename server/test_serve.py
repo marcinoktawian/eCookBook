@@ -7,6 +7,7 @@ import socket
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -209,6 +210,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)  # the device verifies this
         self.assertEqual(self.request("GET", "/recipes/..%2Fserve.md")[0], 404)
+
+    def test_serves_the_android_app_update(self):
+        app = Path(self.tmp.name) / "web"
+        (app / "app").mkdir(parents=True)
+        (app / "app" / "version.txt").write_text("42\n")
+        with unittest.mock.patch.object(serve, "WEB_DIR", app):
+            self.assertEqual(self.request("GET", "/app/version.txt"), (200, b"42\n"))
+            self.assertEqual(self.request("GET", "/app/eCookBook.apk")[0], 404)  # nothing published yet
+            self.assertEqual(self.request("GET", "/app/../serve.py")[0], 404)
 
     def test_index_skips_trash_and_temp_files(self):
         self.request("POST", "/api/recipes", SAMPLE)
