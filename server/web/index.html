@@ -47,9 +47,15 @@
   ol li, ul li { margin-bottom: 6px; }
   .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-weight: 400; margin: 0; }
   .check input { width: 20px; height: 20px; margin-top: 3px; flex: none; }
-  .check.off span { color: var(--muted); text-decoration: line-through; }
-  .shop-head { display: flex; align-items: center; gap: 8px; }
-  .shop-head h2 { flex: 1; }
+  .add-item { display: flex; gap: 8px; margin: 0 0 12px; }
+  .shop { list-style: none; padding: 0; margin: 0; }
+  .shop li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); background: var(--bg); margin: 0; }
+  .shop li.dragging { background: var(--chip); box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  .shop .check { flex: 1; }
+  .shop li.off .check span { color: var(--muted); text-decoration: line-through; }
+  .shop small { display: block; color: var(--muted); font-size: 13px; }
+  .handle { cursor: grab; touch-action: none; user-select: none; padding: 10px 6px; color: var(--muted); font-size: 20px; }
+  .remove { border: 0; background: none; color: var(--muted); font-size: 22px; padding: 4px 10px; }
   .notice { color: var(--accent); min-height: 1.5em; }
 </style>
 </head>
@@ -63,13 +69,27 @@ let recipes = [];
 let activeTag = "";
 let query = "";
 
-// Shopping list: { recipeName: [indexes of ingredients you already have] }. Kept per device in
-// localStorage; the page still works (for this visit only) when storage is blocked.
+// Shopping list: one ordered list of items, [{ text, recipe, title, have }]; `recipe` is the
+// recipe's name, or "" for an item typed in by hand. Kept per device in localStorage; the page
+// still works (for this visit only) when storage is blocked.
 const CART_KEY = "ecookbook.shopping";
-let cart = {};
-try { cart = JSON.parse(localStorage.getItem(CART_KEY)) || {}; } catch { cart = {}; }
+let cart = [];
+let legacyCart = null;  // the old { recipeName: [indexes you have] }, converted once recipes load
+try {
+  const stored = JSON.parse(localStorage.getItem(CART_KEY));
+  if (Array.isArray(stored)) cart = stored; else if (stored) legacyCart = stored;
+} catch {}
 function saveCart() { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch {} }
-const inCart = name => Object.hasOwn(cart, name);
+const inCart = name => cart.some(item => item.recipe === name);
+
+// Where a new item goes in the list. Returns an index for cart.splice(index, 0, item).
+function placeFor(items, text) {
+  return items.length;
+}
+
+function addToCart(text, recipe = "", title = "") {
+  cart.splice(placeFor(cart, text), 0, { text, recipe, title, have: false });
+}
 
 // Tiny DOM helper: text always goes in as text nodes, never as HTML.
 function h(tag, attrs = {}, ...children) {
@@ -121,7 +141,7 @@ function header(title, back, extra) {
 }
 
 function cartLink() {
-  const n = Object.keys(cart).length;
+  const n = cart.filter(item => !item.have).length;
   return h("a", { href: "#/shopping", class: "button" }, n ? `Lista zakupów (${n})` : "Lista zakupów");
 }
 
@@ -161,7 +181,8 @@ function listView() {
 
 function recipeView(r) {
   const cartButton = h("button", { onclick: () => {
-    if (inCart(r.name)) delete cart[r.name]; else cart[r.name] = [];
+    if (inCart(r.name)) cart = cart.filter(item => item.recipe !== r.name);
+    else for (const ing of r.ingredients) addToCart(ing, r.name, r.title);
     saveCart();
     cartButton.textContent = inCart(r.name) ? "Usuń z listy zakupów" : "Dodaj do listy zakupów";
   } }, inCart(r.name) ? "Usuń z listy zakupów" : "Dodaj do listy zakupów");
@@ -226,13 +247,9 @@ function formView(r) {
   if (isNew) title.focus();
 }
 
-// Plain text that pastes cleanly into notes, Keep or a message: one block per recipe.
-function shoppingText(items) {
-  const blocks = items
-    .map(({ recipe, have }) => [recipe.title, ...recipe.ingredients.filter((_, i) => !have.includes(i)).map(i => `- ${i}`)])
-    .filter(block => block.length > 1)
-    .map(block => block.join("\n"));
-  return ["Lista zakupów", ...blocks].join("\n\n") + "\n";
+// Plain text that pastes cleanly into notes, Keep or a message: what is still to buy, in list order.
+function shoppingText() {
+  return ["Lista zakupów", ...cart.filter(item => !item.have).map(item => `- ${item.text}`)].join("\n") + "\n";
 }
 
 // navigator.clipboard needs HTTPS (and may still be refused); otherwise use select-and-copy.
@@ -248,47 +265,84 @@ async function copyText(text) {
   if (!ok) throw new Error("Przeglądarka nie pozwoliła skopiować.");
 }
 
+// Drag by the handle to reorder. Pointer events work for mouse and touch alike; the row moves in
+// the page while dragging, and the new order is saved when it is dropped.
+function dragToReorder(ul, handle, row) {
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    row.classList.add("dragging");
+    const move = ev => {
+      const after = [...ul.children].find(li => li !== row && ev.clientY < li.getBoundingClientRect().top + li.offsetHeight / 2);
+      if (after !== row.nextSibling) ul.insertBefore(row, after || null);
+    };
+    const drop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", drop);
+      row.classList.remove("dragging");
+      cart = [...ul.children].map(li => cart[li.dataset.i]);
+      saveCart();
+      redrawShopping();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+  });
+}
+
+// Redraw the list in place after a change, without jumping back to the top.
+function redrawShopping() { const y = window.scrollY; shoppingView(); window.scrollTo(0, y); }
+
 function shoppingView() {
-  // Drop recipes deleted since they were added.
-  for (const name of Object.keys(cart)) if (!recipes.some(r => r.name === name)) delete cart[name];
-  saveCart();
-  const items = () => Object.entries(cart).map(([name, have]) => ({ recipe: recipes.find(r => r.name === name), have }));
-
-  if (!items().length) {
-    show(header("Lista zakupów", "#/"),
-      h("p", { class: "empty" }, "Lista jest pusta. Otwórz przepis i wybierz „Dodaj do listy zakupów”."));
-    return;
-  }
-
   const notice = h("p", { class: "notice", role: "status" });
   const say = text => { notice.textContent = text; };
 
-  const sections = items().map(({ recipe, have }) => h("section", {},
-    h("div", { class: "shop-head" },
-      h("h2", {}, h("a", { href: `#/r/${recipe.name}` }, recipe.title)),
-      h("button", { onclick: () => { delete cart[recipe.name]; saveCart(); shoppingView(); } }, "Usuń")),
-    recipe.ingredients.map((ing, i) => {
-      const box = h("input", { type: "checkbox", checked: !have.includes(i) });
-      const row = h("label", { class: "check" + (have.includes(i) ? " off" : "") }, box, h("span", {}, ing));
-      box.addEventListener("change", () => {
-        const list = cart[recipe.name];
-        if (box.checked) list.splice(list.indexOf(i), 1); else list.push(i);
-        row.classList.toggle("off", !box.checked);
-        saveCart();
-      });
-      return row;
-    })));
+  const input = h("input", { type: "text", placeholder: "np. papier do pieczenia", "aria-label": "Dodaj produkt" });
+  const addForm = h("form", { class: "add-item", onsubmit: e => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    addToCart(text);
+    saveCart();
+    redrawShopping();
+    document.querySelector(".add-item input").focus();
+  } }, input, h("button", { class: "primary" }, "Dodaj"));
+
+  if (!cart.length) {
+    show(header("Lista zakupów", "#/"), addForm,
+      h("p", { class: "empty" }, "Lista jest pusta. Dopisz coś powyżej albo otwórz przepis i wybierz „Dodaj do listy zakupów”."));
+    return;
+  }
+
+  const ul = h("ul", { class: "shop" });
+  cart.forEach((item, i) => {
+    const box = h("input", { type: "checkbox", checked: !item.have });
+    const handle = h("span", { class: "handle", "aria-hidden": "true", title: "Przeciągnij, żeby przenieść" }, "≡");
+    const row = h("li", { "data-i": i, class: item.have ? "off" : "" },
+      handle,
+      h("label", { class: "check" }, box, h("span", {}, item.text, item.title ? h("small", {}, item.title) : null)),
+      h("button", { class: "remove", "aria-label": `Usuń ${item.text}`, onclick: () => {
+        cart.splice(i, 1); saveCart(); redrawShopping();
+      } }, "×"));
+    box.addEventListener("change", () => {
+      item.have = !box.checked;
+      row.classList.toggle("off", item.have);
+      saveCart();
+    });
+    dragToReorder(ul, handle, row);
+    ul.append(row);
+  });
 
   const share = async () => {
-    try { await navigator.share({ title: "Lista zakupów", text: shoppingText(items()) }); }
+    try { await navigator.share({ title: "Lista zakupów", text: shoppingText() }); }
     catch (e) { if (e.name !== "AbortError") say(e.message); }
   };
   const copy = async () => {
-    try { await copyText(shoppingText(items())); say("Skopiowano. Wklej listę w notatkach albo w wiadomości."); }
+    try { await copyText(shoppingText()); say("Skopiowano. Wklej listę w notatkach albo w wiadomości."); }
     catch (e) { say(e.message); }
   };
   const download = () => {
-    const url = URL.createObjectURL(new Blob([shoppingText(items())], { type: "text/plain;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([shoppingText()], { type: "text/plain;charset=utf-8" }));
     const a = h("a", { href: url, download: `lista-zakupow-${new Date().toISOString().slice(0, 10)}.txt` });
     document.body.append(a);
     a.click();
@@ -298,22 +352,33 @@ function shoppingView() {
 
   show(
     header("Lista zakupów", "#/"),
-    h("p", { class: "hint" }, "Odznacz to, co już masz w domu."),
-    sections,
+    addForm,
+    h("p", { class: "hint" }, "Odznacz to, co już masz w domu. Przeciągnij za ≡, żeby zmienić kolejność."),
+    ul,
     h("div", { class: "actions" },
       navigator.share ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,
       h("button", { class: navigator.share ? "" : "primary", onclick: copy }, "Kopiuj"),
       h("button", { onclick: download }, "Pobierz .txt"),
       h("button", { class: "danger", onclick: () => {
         if (!confirm("Wyczyścić listę zakupów?")) return;
-        cart = {}; saveCart(); shoppingView();
+        cart = []; saveCart(); shoppingView();
       } }, "Wyczyść")),
     notice);
 }
 
 // --- Routing -------------------------------------------------------------------------
 
-async function reload() { recipes = (await api("GET", "/api/recipes")).map(withSortedTags); }
+async function reload() {
+  recipes = (await api("GET", "/api/recipes")).map(withSortedTags);
+  if (legacyCart) {  // one-time move from the per-recipe list: keeps what was on it and ticked off
+    for (const [name, have] of Object.entries(legacyCart)) {
+      const r = recipes.find(r => r.name === name);
+      if (r) r.ingredients.forEach((text, i) => cart.push({ text, recipe: r.name, title: r.title, have: have.includes(i) }));
+    }
+    legacyCart = null;
+    saveCart();
+  }
+}
 
 async function route() {
   const [, view, name] = location.hash.split("/");
