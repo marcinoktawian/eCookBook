@@ -12,7 +12,9 @@ import itertools
 import json
 import os
 import re
+import secrets
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.request
@@ -284,11 +286,89 @@ class Store:
         os.replace(path, trash / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.md")
 
 
+# --- Shopping list ------------------------------------------------------------------------
+
+MAX_SHOPPING_ITEMS = 500
+
+
+class ShoppingList:
+    """One shopping list shared by every phone and browser: [{id, text, recipe, title, have}].
+
+    Clients send small operations (tick, add, move...) rather than the whole list, so two people
+    ticking items at the same moment in a shop never undo each other's changes. Kept in
+    .shopping.json next to the recipes; the dot keeps it out of the reader's sync.
+    """
+
+    def __init__(self, directory):
+        self.path = Path(directory) / ".shopping.json"
+        self.lock = threading.Lock()  # the server handles requests in parallel threads
+
+    def items(self):
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+
+    def _save(self, items):
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+
+    def apply(self, op):
+        """Applies one operation and returns the new list. An id that is gone (someone else
+        removed it a moment ago) is ignored rather than an error."""
+        if not isinstance(op, dict):
+            raise BadRequest("Nieprawidłowa operacja.")
+        with self.lock:
+            items = self.items()
+            find = lambda: next((i for i in items if i["id"] == op.get("id")), None)
+            kind = op.get("op")
+            if kind == "add":
+                new = op.get("items")
+                if not isinstance(new, list) or len(items) + len(new) > MAX_SHOPPING_ITEMS:
+                    raise BadRequest("Za dużo pozycji na liście zakupów.")
+                for n in new:
+                    if not isinstance(n, dict):
+                        raise BadRequest("Nieprawidłowa pozycja.")
+                    text = _clean_line(n.get("text", ""), "produkt", 300)
+                    if text:
+                        items.append({"id": secrets.token_hex(6), "text": text,
+                                      "recipe": _clean_line(n.get("recipe", ""), "przepis", 100),
+                                      "title": _clean_line(n.get("title", ""), "tytuł", 200),
+                                      "have": n.get("have") is True})
+            elif kind == "have":
+                item = find()
+                if item:
+                    item["have"] = op.get("have") is True
+            elif kind == "remove":
+                items = [i for i in items if i["id"] != op.get("id")]
+            elif kind == "removeRecipe":
+                items = [i for i in items if i["recipe"] != op.get("recipe")]
+            elif kind == "move":
+                item = find()
+                if item:
+                    items.remove(item)
+                    at = next((n for n, i in enumerate(items) if i["id"] == op.get("before")), len(items))
+                    items.insert(at, item)
+            elif kind == "clear":
+                items = []
+            else:
+                raise BadRequest("Nieznana operacja.")
+            self._save(items)
+            return items
+
+
 # --- HTTP ---------------------------------------------------------------------------------
 
 
 class Handler(BaseHTTPRequestHandler):
     store = None  # set by make_server
+    shopping = None
     stt_url = None  # speech-to-text service for voice search; None disables it
     server_version = "eCookBook"
 
@@ -352,6 +432,12 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and path == "/api/voice-search":
                 self._voice_search()
                 return
+            if path == "/api/shopping" and method == "GET":
+                self._json(HTTPStatus.OK, {"items": self.shopping.items()})
+                return
+            if path == "/api/shopping" and method == "POST":
+                self._json(HTTPStatus.OK, {"items": self.shopping.apply(self._read_json())})
+                return
             name = self._route()
             if method == "GET" and name is None:
                 self._json(HTTPStatus.OK, self.store.list())
@@ -408,7 +494,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(directory, host, port, stt_url=None):
-    handler = type("BoundHandler", (Handler,), {"store": Store(directory), "stt_url": stt_url})
+    handler = type("BoundHandler", (Handler,), {"store": Store(directory), "shopping": ShoppingList(directory),
+                                                "stt_url": stt_url})
     return ThreadingHTTPServer((host, port), handler)
 
 

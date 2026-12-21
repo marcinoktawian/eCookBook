@@ -148,7 +148,9 @@ class VoiceSearchTest(unittest.TestCase):
         self.assertEqual(self.post_audio(b"\0\0")[0], 502)
 
 
-class ApiTest(unittest.TestCase):
+class ServerCase(unittest.TestCase):
+    """A real server on a free port over a temporary recipe folder."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.server = serve.make_server(self.tmp.name, "127.0.0.1", 0)
@@ -168,6 +170,8 @@ class ApiTest(unittest.TestCase):
         conn.close()
         return resp.status, json.loads(data) if data and resp.getheader("Content-Type", "").startswith("application/json") else data
 
+
+class ApiTest(ServerCase):
     def test_create_read_update_delete(self):
         status, created = self.request("POST", "/api/recipes", SAMPLE)
         self.assertEqual(status, 201)
@@ -236,6 +240,53 @@ class ApiTest(unittest.TestCase):
         status, body = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"<title>", body)
+
+
+class ShoppingListTest(ServerCase):
+    def op(self, **op):
+        status, data = self.request("POST", "/api/shopping", op)
+        self.assertEqual(status, 200, data)
+        return data["items"]
+
+    def test_add_tick_move_remove_clear(self):
+        self.assertEqual(self.request("GET", "/api/shopping"), (200, {"items": []}))
+        items = self.op(op="add", items=[{"text": "300 g spaghetti", "recipe": "carbonara", "title": "Carbonara"},
+                                         {"text": "4 jajka", "recipe": "carbonara"}, {"text": "  "}])
+        self.assertEqual([i["text"] for i in items], ["300 g spaghetti", "4 jajka"])  # blank skipped
+        pasta, eggs = (i["id"] for i in items)
+        items = self.op(op="add", items=[{"text": "papier do pieczenia"}])
+        paper = items[2]["id"]
+
+        items = self.op(op="have", id=eggs, have=True)
+        self.assertEqual([i["have"] for i in items], [False, True, False])
+        items = self.op(op="move", id=paper, before=pasta)
+        self.assertEqual([i["id"] for i in items], [paper, pasta, eggs])
+        items = self.op(op="move", id=paper, before=None)  # no "before": to the end
+        self.assertEqual([i["id"] for i in items], [pasta, eggs, paper])
+        items = self.op(op="remove", id="gone")  # removed by someone else already: no error
+        self.assertEqual(len(items), 3)
+        items = self.op(op="removeRecipe", recipe="carbonara")
+        self.assertEqual([i["id"] for i in items], [paper])
+        self.assertEqual(self.op(op="clear"), [])
+        self.assertEqual(self.request("GET", "/api/shopping"), (200, {"items": []}))
+
+    def test_list_is_kept_on_disk_and_out_of_the_reader_sync(self):
+        self.op(op="add", items=[{"text": "mleko"}])
+        self.assertEqual(serve.ShoppingList(self.tmp.name).items()[0]["text"], "mleko")
+        self.assertEqual(self.request("GET", "/index.txt"), (200, b""))
+
+    def test_parallel_ticks_are_all_kept(self):
+        # Two people ticking different items at the same moment must not undo each other.
+        ids = [i["id"] for i in self.op(op="add", items=[{"text": f"rzecz {n}"} for n in range(20)])]
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: self.request("POST", "/api/shopping", {"op": "have", "id": i, "have": True}), ids))
+        self.assertTrue(all(i["have"] for i in self.request("GET", "/api/shopping")[1]["items"]))
+
+    def test_bad_operations_are_refused(self):
+        for bad in ({"op": "nope"}, {"op": "add", "items": "mleko"}, {"op": "add", "items": [{"text": 5}]}, []):
+            self.assertEqual(self.request("POST", "/api/shopping", bad)[0], 400, bad)
+        too_many = [{"text": "x"}] * (serve.MAX_SHOPPING_ITEMS + 1)
+        self.assertEqual(self.request("POST", "/api/shopping", {"op": "add", "items": too_many})[0], 400)
 
 
 if __name__ == "__main__":
