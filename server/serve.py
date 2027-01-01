@@ -349,6 +349,11 @@ class ShoppingList:
                 item = find()
                 if item:
                     item["have"] = op.get("have") is True
+            elif kind == "edit":
+                item = find()
+                text = _clean_line(op.get("text", ""), "produkt", 300)
+                if item and text:
+                    item["text"] = text
             elif kind == "remove":
                 items = [i for i in items if i["id"] != op.get("id")]
             elif kind == "removeRecipe":

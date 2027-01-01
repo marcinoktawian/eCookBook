@@ -33,7 +33,7 @@ i edytuje w aplikacji WWW na serwerze domowym, a czytnik pobiera je jednym przyc
 - Dodawanie i edycja przez formularz, bez znajomości Markdowna. Usunięte przepisy trafiają
   do kosza na serwerze.
 - Lista zakupów: zbiera składniki wybranych przepisów w jedną listę. Możesz dopisać własne
-  pozycje, przeciągać je, żeby zmienić kolejność, a to, co już masz, odznaczasz.
+  pozycje, przeciągać je, żeby zmienić kolejność, przytrzymać wpis, żeby go zmienić, a to, co już masz, odznaczasz.
   Listę można skopiować albo pobrać jako `.txt`.
 
 **Aplikacja na Androida** (`android/`)
