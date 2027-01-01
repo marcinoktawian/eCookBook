@@ -51,7 +51,8 @@
   .shop { list-style: none; padding: 0; margin: 0; }
   .shop li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); background: var(--bg); margin: 0; }
   .shop li.dragging { background: var(--chip); box-shadow: 0 2px 10px rgba(0,0,0,.15); }
-  .shop .check { flex: 1; }
+  .shop .check { flex: 1; user-select: none; -webkit-user-select: none; }
+  .edit-item { display: flex; gap: 8px; flex: 1; padding: 6px 0; }
   .shop li.off .check span { color: var(--muted); text-decoration: line-through; }
   .shop small { display: block; color: var(--muted); font-size: 13px; }
   .handle { cursor: grab; touch-action: none; user-select: none; padding: 10px 6px; color: var(--muted); font-size: 20px; }
@@ -313,6 +314,52 @@ function dragToReorder(ul, handle, row, save) {
   });
 }
 
+// Hold an item for half a second to edit it in its row. Right click and the keyboard's menu key do
+// the same. Not prompt(): it cuts the touch short, and the rest of it lands on another item.
+function holdToEdit(label, text, save) {
+  let timer, x, y, input, down = false;
+  const open = () => {
+    clearTimeout(timer);
+    if (document.querySelector(".edit-item")) return;
+    input = h("input", { type: "text", value: text, maxlength: 300, "aria-label": "Zmień wpis" });
+    let done = false;
+    const close = keep => {
+      if (done) return;
+      done = true;
+      const changed = input.value.trim();
+      form.remove();
+      label.style.display = "";
+      if (keep && changed && changed !== text) save(changed);
+    };
+    const form = h("form", { class: "edit-item", onsubmit: e => { e.preventDefault(); close(true); } },
+      input, h("button", { class: "primary" }, "OK"));
+    input.addEventListener("blur", () => close(true));
+    input.addEventListener("keydown", e => { if (e.key === "Escape") close(false); });
+    label.style.display = "none";  // hidden, not removed, so it still gets the end of the touch
+    label.after(form);
+    if (!down) input.focus();
+  };
+  label.addEventListener("pointerdown", e => {
+    down = true;
+    input = null;
+    clearTimeout(timer);
+    [x, y] = [e.clientX, e.clientY];
+    if (e.button === 0) timer = setTimeout(open, 500);
+    // Focus only once the finger is up: before that Android doesn't show the keyboard.
+    const up = () => {
+      down = false;
+      clearTimeout(timer);
+      for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, up);
+      input?.focus();
+    };
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, up);
+  });
+  label.addEventListener("pointermove", e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) clearTimeout(timer); });
+  label.addEventListener("contextmenu", e => { e.preventDefault(); open(); });
+  // Letting go after a hold must not also tick the item.
+  label.addEventListener("click", e => { if (label.style.display === "none") e.preventDefault(); });
+}
+
 // Redraw the list in place after a change, without jumping back to the top or out of the input.
 function redrawShopping(message = "") {
   const y = window.scrollY;
@@ -323,16 +370,19 @@ function redrawShopping(message = "") {
 }
 
 // While the list is on screen, fetch what others changed every few seconds. Not while someone
-// is dragging a row or typing an item, so the redraw never takes it out of their hands.
+// is dragging a row or typing, so the redraw never takes it out of their hands.
+let drawn = "";  // the list as last shown
+const cartState = () => JSON.stringify(cart) + cartOffline;
+const canRefresh = () => location.hash === "#/shopping" && !document.hidden && !dragging
+  && !document.querySelector(".edit-item") && !document.querySelector(".add-item input")?.value;
 setInterval(async () => {
-  if (location.hash !== "#/shopping" || document.hidden || dragging || document.querySelector(".add-item input")?.value) return;
-  const state = () => JSON.stringify(cart) + cartOffline;
-  const before = state();
+  if (!canRefresh()) return;
   await loadCart();
-  if (state() !== before) redrawShopping();
+  if (canRefresh() && cartState() !== drawn) redrawShopping();  // again: editing may have begun meanwhile
 }, 4000);
 
 function shoppingView(message = "") {
+  drawn = cartState();
   const notice = h("p", { class: "notice", role: "status" }, message);
   const say = text => { notice.textContent = text; };
   // Every change goes to the server; when it fails, show the server's list again rather than
@@ -365,9 +415,11 @@ function shoppingView(message = "") {
   for (const item of cart) {
     const box = h("input", { type: "checkbox", checked: !item.have });
     const handle = h("span", { class: "handle", "aria-hidden": "true", title: "Przeciągnij, żeby przenieść" }, "≡");
+    const label = h("label", { class: "check" }, box, h("span", {}, item.text, item.title ? h("small", {}, item.title) : null));
+    holdToEdit(label, item.text, text => save({ op: "edit", id: item.id, text }));
     const row = h("li", { "data-id": item.id, class: item.have ? "off" : "" },
       handle,
-      h("label", { class: "check" }, box, h("span", {}, item.text, item.title ? h("small", {}, item.title) : null)),
+      label,
       h("button", { class: "remove", "aria-label": `Usuń ${item.text}`, onclick: () => save({ op: "remove", id: item.id }) }, "×"));
     box.addEventListener("change", () => {
       row.classList.toggle("off", !box.checked);  // at once, before the server answers
@@ -395,7 +447,7 @@ function shoppingView(message = "") {
     header("Lista zakupów", "#/"),
     addForm,
     offline,
-    h("p", { class: "hint" }, "Lista jest wspólna dla wszystkich telefonów. Odznacz to, co już masz albo kupiłeś. Przeciągnij za ≡, żeby zmienić kolejność."),
+    h("p", { class: "hint" }, "Lista jest wspólna dla wszystkich telefonów. Odznacz to, co już masz albo kupiłeś. Przytrzymaj wpis, żeby go zmienić. Przeciągnij za ≡, żeby zmienić kolejność."),
     ul,
     h("div", { class: "actions" },
       canShare ? h("button", { class: "primary", onclick: share }, "Udostępnij") : null,

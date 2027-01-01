@@ -280,6 +280,14 @@ class ShoppingListTest(ServerCase):
         self.assertEqual(self.op(op="clear"), [])
         self.assertEqual(self.request("GET", "/api/shopping"), (200, {"items": []}))
 
+    def test_edit_changes_only_the_text(self):
+        onion, milk = self.op(op="add", items=[{"text": "1 cebula", "recipe": "zurek", "title": "Żurek", "have": True},
+                                               {"text": "mleko"}])
+        self.assertEqual(self.op(op="edit", id=onion["id"], text=" 4  cebule "), [{**onion, "text": "4 cebule"}, milk])
+        self.assertEqual(self.op(op="edit", id=milk["id"], text="  ")[1], milk)  # blank: keep the old text
+        self.assertEqual(len(self.op(op="edit", id="gone", text="x")), 2)
+        self.assertEqual(self.request("POST", "/api/shopping", {"op": "edit", "id": milk["id"], "text": 5})[0], 400)
+
     def test_list_is_kept_on_disk_and_out_of_the_reader_sync(self):
         self.op(op="add", items=[{"text": "mleko"}])
         self.assertEqual(serve.ShoppingList(self.tmp.name).items()[0]["text"], "mleko")
